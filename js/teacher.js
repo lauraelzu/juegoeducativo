@@ -1,0 +1,442 @@
+import { GRADES, WORLDS, getAllMissionsFlat } from './curriculum.js';
+import { storage } from './storage.js';
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+const GAS_SCRIPT_PREVIEW = `// Copia completa disponible en /gas/Code.gs del repositorio GitHub
+// 1. Crea un Google Sheet -> Extensiones -> Apps Script
+// 2. Pega /gas/Code.gs -> Implementar -> Aplicación web -> Acceso: Cualquier usuario
+// 3. Pega la URL /exec abajo y compártela con tus Chromebooks.`;
+
+export class TeacherPanel {
+  constructor(containerEl, onExit) {
+    this.container = containerEl;
+    this.onExit = onExit;
+    this.activeTab = 'resumen';
+    this.selectedGrade = '7mo';
+    this.selectedArea = 'all';
+    this.statusMessage = '';
+  }
+
+  render() {
+    const students = storage.getStudents();
+    const allMissions = getAllMissionsFlat();
+    const totalPossible = Math.max(1, students.length * allMissions.length);
+    const totalDone = students.reduce((acc, st) => {
+      return acc + allMissions.filter((m) => st.missions?.[m.id]?.completed).length;
+    }, 0);
+    const avgPct = Math.round((totalDone / totalPossible) * 100);
+    const mathMissions = allMissions.filter((m) => m.areaId === 'matematica');
+    const mathDone = students.reduce((acc, st) => {
+      return acc + mathMissions.filter((m) => st.missions?.[m.id]?.completed).length;
+    }, 0);
+    const mathPct = Math.round((mathDone / Math.max(1, students.length * mathMissions.length)) * 100);
+
+    const tabs = [
+      { id: 'resumen', label: 'Resumen' },
+      { id: 'matriz', label: 'Matriz Curricular' },
+      { id: 'estudiantes', label: 'Estudiantes' },
+      { id: 'sheets', label: 'Google Sheets (.gs)' }
+    ];
+
+    this.container.innerHTML = `
+      <div class="teacher-shell">
+        <header class="topbar">
+          <a href="#top" class="brand-wordmark" id="teacher-brand">ICEICRAFT</a>
+          <nav class="topbar-nav" aria-label="Secciones del panel docente">
+            ${tabs.map((t) => `
+              <button type="button" class="nav-link ${this.activeTab === t.id ? 'is-active' : ''}" data-teacher-tab="${t.id}">
+                ${escapeHtml(t.label)}
+              </button>
+            `).join('')}
+          </nav>
+          <div class="topbar-actions">
+            <button type="button" class="btn btn-primary" id="btn-teacher-back">Volver al Juego</button>
+          </div>
+        </header>
+
+        <main class="teacher-main">
+          <div class="teacher-head-row">
+            <div>
+              <div class="meta-line">Panel de Control Docente · 7.º Grado · AP 2026 + PCI</div>
+              <h1 class="page-title">Seguimiento Curricular y Gestión de Aula</h1>
+            </div>
+            <div class="head-actions">
+              <button type="button" class="btn btn-secondary" id="btn-export-csv">Descargar CSV</button>
+            </div>
+          </div>
+
+          ${this.statusMessage ? `<div class="status-banner status-ok">${escapeHtml(this.statusMessage)}</div>` : ''}
+
+          <section class="kpi-strip" aria-label="Indicadores de la clase">
+            <div class="kpi-card">
+              <div class="kpi-label">Estudiantes activos</div>
+              <div class="kpi-value tabular-nums">${students.length}</div>
+              <div class="kpi-sub">Códigos institucionales sin datos sensibles</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Avance en Matemática</div>
+              <div class="kpi-value tabular-nums">${mathPct}%</div>
+              <div class="kpi-sub">${mathDone} de ${students.length * mathMissions.length} misiones resueltas</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Cobertura global 5 áreas</div>
+              <div class="kpi-value tabular-nums">${avgPct}%</div>
+              <div class="kpi-sub">${totalDone} misiones completadas en total</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Sincronización Google Sheets</div>
+              <div class="kpi-value tabular-nums">${storage.getGasUrl() ? 'Activa' : 'Local'}</div>
+              <div class="kpi-sub">${storage.store.lastSyncAt ? `Último envío: ${new Date(storage.store.lastSyncAt).toLocaleTimeString()}` : 'Modo sin conexión listo'}</div>
+            </div>
+          </section>
+
+          <section class="teacher-content">
+            ${this.renderActiveTab(students, allMissions)}
+          </section>
+        </main>
+      </div>
+    `;
+
+    this.wireEvents();
+  }
+
+  renderActiveTab(students, allMissions) {
+    if (this.activeTab === 'resumen') {
+      const areaRows = WORLDS.map((w) => {
+        const totalM = w.missions.length * Math.max(1, students.length);
+        const solvedM = students.reduce((acc, s) => acc + w.missions.filter((m) => s.missions?.[m.id]?.completed).length, 0);
+        const pct = Math.round((solvedM / totalM) * 100);
+        return `
+          <div class="area-progress-row">
+            <div class="area-progress-meta">
+              <strong>${escapeHtml(w.name)}</strong>
+              <span class="meta-line">${escapeHtml(w.worldTitle)} · ${w.missions.length} misiones</span>
+            </div>
+            <div class="progress-bar-wrap" aria-label="${pct}% completado">
+              <div class="progress-bar-fill" style="width: ${pct}%; background-color: ${w.accent};"></div>
+            </div>
+            <div class="area-progress-pct tabular-nums">${pct}% (${solvedM}/${totalM})</div>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="panel-card">
+          <h2 class="section-title">Cobertura por Área Curricular (7.º Grado)</h2>
+          <div class="area-progress-list">${areaRows}</div>
+        </div>
+      `;
+    }
+
+    if (this.activeTab === 'matriz') {
+      const filteredMissions = this.selectedArea === 'all'
+        ? allMissions
+        : allMissions.filter((m) => m.areaId === this.selectedArea);
+
+      return `
+        <div class="panel-card">
+          <div class="toolbar-row">
+            <div class="segmented-control" role="tablist" aria-label="Grado escolar">
+              ${GRADES.map((g) => `
+                <button type="button" class="seg-btn ${this.selectedGrade === g.id ? 'is-active' : ''}" data-grade-select="${g.id}">
+                  ${escapeHtml(g.name)}
+                </button>
+              `).join('')}
+            </div>
+            <div class="segmented-control" role="tablist" aria-label="Área curricular">
+              <button type="button" class="seg-btn ${this.selectedArea === 'all' ? 'is-active' : ''}" data-area-filter="all">Todas</button>
+              ${WORLDS.map((w) => `
+                <button type="button" class="seg-btn ${this.selectedArea === w.id ? 'is-active' : ''}" data-area-filter="${w.id}">
+                  ${escapeHtml(w.name)}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          ${
+            this.selectedGrade !== '7mo'
+              ? `<div class="empty-state">
+                  <h3>Estructura preparada para ${escapeHtml(GRADES.find((g) => g.id === this.selectedGrade)?.name || '')}</h3>
+                  <p>La arquitectura curricular permite incorporar las misiones de este grado reutilizando el motor vóxel 3D y los ejes AP/PCI institucionales.</p>
+                </div>`
+              : `<div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Área</th>
+                        <th>Eje / Bloque</th>
+                        <th>AP / PCI</th>
+                        <th>Misión en ICEICRAFT</th>
+                        <th>Tipo de enigma</th>
+                        <th>Estado en aula</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${filteredMissions.map((m) => {
+                        const enabled = storage.getMissionEnabled(m.id);
+                        return `
+                          <tr>
+                            <td><strong>${escapeHtml(m.areaName)}</strong></td>
+                            <td>${escapeHtml(m.eje)}</td>
+                            <td class="meta-cell">${escapeHtml(m.ap)} · ${escapeHtml(m.pci)}</td>
+                            <td>${escapeHtml(m.title)}</td>
+                            <td>${escapeHtml(m.challengeType.replaceAll('_', ' '))}</td>
+                            <td>
+                              <button type="button" class="btn btn-sm ${enabled ? 'btn-primary' : 'btn-secondary'}" data-toggle-mission="${m.id}">
+                                ${enabled ? 'Habilitada' : 'Bloqueada'}
+                              </button>
+                            </td>
+                          </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>`
+          }
+        </div>
+      `;
+    }
+
+    if (this.activeTab === 'estudiantes') {
+      return `
+        <div class="split-dashboard">
+          <div class="panel-card">
+            <h2 class="section-title">Progreso por Estudiante</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Código</th>
+                    <th>Alias</th>
+                    <th>Sección</th>
+                    <th>XP</th>
+                    <th>Misiones</th>
+                    <th>Última área</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${students.map((s) => {
+                    const done = allMissions.filter((m) => s.missions?.[m.id]?.completed).length;
+                    return `
+                      <tr>
+                        <td class="mono-cell tabular-nums">${escapeHtml(s.code)}</td>
+                        <td><strong>${escapeHtml(s.alias)}</strong></td>
+                        <td>${escapeHtml(s.section)}</td>
+                        <td class="tabular-nums">${s.xp || 0}</td>
+                        <td class="tabular-nums">${done}/${allMissions.length}</td>
+                        <td>${escapeHtml(s.lastArea || 'matematica')}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h2 class="section-title">Alta / Edición de Estudiante</h2>
+            <p class="lead-note">Por protección de datos (PCI / ESI), utiliza códigos escolares y alias sin apellidos completos ni correos personales.</p>
+            <form id="form-add-student" class="stack-form">
+              <label>
+                <span>Código escolar</span>
+                <input type="text" id="st-code" class="text-input" placeholder="Ej. EST-7A-04" required />
+              </label>
+              <label>
+                <span>Alias / Nombre corto</span>
+                <input type="text" id="st-alias" class="text-input" placeholder="Ej. Sofía L." required />
+              </label>
+              <label>
+                <span>Sección</span>
+                <input type="text" id="st-section" class="text-input" value="7.º A" required />
+              </label>
+              <label>
+                <span>PIN numérico (4 dígitos)</span>
+                <input type="text" id="st-pin" class="text-input tabular-nums" maxlength="6" placeholder="1234" required />
+              </label>
+              <button type="submit" class="btn btn-primary">Guardar estudiante</button>
+            </form>
+
+            <hr class="hairline" />
+            <h3 class="section-subtitle">Actualizar PIN de Docente</h3>
+            <form id="form-teacher-pin" class="stack-form">
+              <label>
+                <span>Nuevo PIN docente (mínimo 4 caracteres)</span>
+                <input type="password" id="new-teacher-pin" class="text-input" placeholder="Nuevo PIN" required />
+              </label>
+              <button type="submit" class="btn btn-secondary">Cambiar PIN docente</button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    // Tab: Google Sheets (.gs)
+    const gasUrl = storage.getGasUrl();
+    const shareUrl = gasUrl ? `${window.location.origin}${window.location.pathname}?api=${encodeURIComponent(gasUrl)}` : '';
+
+    return `
+      <div class="split-dashboard">
+        <div class="panel-card">
+          <h2 class="section-title">Conexión con Google Sheets (Google Apps Script)</h2>
+          <p class="lead-note">Conecta el repositorio estático de GitHub Pages con tu planilla de Google Sheets usando el archivo <code>gas/Code.gs</code> incluido.</p>
+          <form id="form-gas-url" class="stack-form">
+            <label>
+              <span>URL de la Aplicación Web (/exec)</span>
+              <input type="url" id="gas-url-input" class="text-input" value="${escapeHtml(gasUrl)}" placeholder="https://script.google.com/macros/s/.../exec" />
+            </label>
+            <div class="row-actions">
+              <button type="submit" class="btn btn-primary">Guardar URL</button>
+              <button type="button" class="btn btn-secondary" id="btn-test-gas">Probar conexión</button>
+              <button type="button" class="btn btn-secondary" id="btn-sync-gas">Sincronizar ahora</button>
+            </div>
+          </form>
+
+          ${
+            shareUrl
+              ? `<div class="callout-box" style="margin-top: 16px;">
+                  <div class="callout-title">Enlace directo para Chromebooks del aula</div>
+                  <p class="muted-note">Comparte este enlace por Google Classroom para que cada Chromebook quede conectada automáticamente a tu hoja:</p>
+                  <input type="text" readonly class="text-input mono-cell" id="chromebook-share-url" value="${escapeHtml(shareUrl)}" />
+                </div>`
+              : ''
+          }
+        </div>
+
+        <div class="panel-card">
+          <h2 class="section-title">Guía de despliegue GitHub Pages + Apps Script</h2>
+          <ol class="steps-list">
+            <li>Crea una hoja de cálculo en Google Drive y abre <strong>Extensiones → Apps Script</strong>.</li>
+            <li>Copia el contenido de <code>/gas/Code.gs</code> desde el botón inferior o tu repositorio.</li>
+            <li>Haz clic en <strong>Implementar → Nueva implementación → Aplicación web</strong>, ejecuta como <em>Yo</em> y permite acceso a <em>Cualquier usuario</em>.</li>
+            <li>Sube la carpeta del proyecto (<code>index.html</code>, <code>css/</code>, <code>js/</code>, <code>gas/</code>) directamente a <strong>GitHub Pages</strong> sin necesidad de compilación.</li>
+          </ol>
+          <div class="row-actions">
+            <button type="button" class="btn btn-secondary" id="btn-download-gs">Descargar Code.gs</button>
+          </div>
+          <pre class="code-preview">${escapeHtml(GAS_SCRIPT_PREVIEW)}</pre>
+        </div>
+      </div>
+    `;
+  }
+
+  wireEvents() {
+    this.container.querySelector('#btn-teacher-back')?.addEventListener('click', () => this.onExit?.());
+    this.container.querySelector('#teacher-brand')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.onExit?.();
+    });
+
+    this.container.querySelectorAll('[data-teacher-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeTab = btn.getAttribute('data-teacher-tab');
+        this.statusMessage = '';
+        this.render();
+      });
+    });
+
+    this.container.querySelector('#btn-export-csv')?.addEventListener('click', () => {
+      const csv = storage.exportCsv();
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `iceicraft_7mo_progreso_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    this.container.querySelectorAll('[data-grade-select]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedGrade = btn.getAttribute('data-grade-select');
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll('[data-area-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedArea = btn.getAttribute('data-area-filter');
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll('[data-toggle-mission]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-toggle-mission');
+        const current = storage.getMissionEnabled(id);
+        storage.setMissionEnabled(id, !current);
+        this.statusMessage = `Misión ${!current ? 'habilitada' : 'bloqueada'} para el aula.`;
+        this.render();
+      });
+    });
+
+    this.container.querySelector('#form-add-student')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = this.container.querySelector('#st-code').value;
+      const alias = this.container.querySelector('#st-alias').value;
+      const section = this.container.querySelector('#st-section').value;
+      const pin = this.container.querySelector('#st-pin').value;
+      const res = await storage.upsertStudent({ code, alias, section, pin });
+      this.statusMessage = res.ok ? `Estudiante ${code.toUpperCase()} guardado correctamente.` : res.error;
+      this.render();
+    });
+
+    this.container.querySelector('#form-teacher-pin')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pin = this.container.querySelector('#new-teacher-pin').value;
+      const ok = await storage.updateTeacherPin(pin);
+      this.statusMessage = ok ? 'PIN docente actualizado.' : 'El PIN debe tener al menos 4 caracteres.';
+      this.render();
+    });
+
+    this.container.querySelector('#form-gas-url')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const url = this.container.querySelector('#gas-url-input').value;
+      storage.setGasUrl(url);
+      this.statusMessage = 'URL de Google Apps Script guardada.';
+      this.render();
+    });
+
+    this.container.querySelector('#btn-test-gas')?.addEventListener('click', async () => {
+      const url = this.container.querySelector('#gas-url-input')?.value;
+      if (url !== undefined) storage.setGasUrl(url);
+      this.statusMessage = 'Probando conexión con Google Apps Script...';
+      this.render();
+      const res = await storage.testConnection();
+      this.statusMessage = res.message;
+      this.render();
+    });
+
+    this.container.querySelector('#btn-sync-gas')?.addEventListener('click', async () => {
+      this.statusMessage = 'Sincronizando datos con Google Sheets...';
+      this.render();
+      const res = await storage.syncNow();
+      this.statusMessage = res.message;
+      this.render();
+    });
+
+    this.container.querySelector('#btn-download-gs')?.addEventListener('click', async () => {
+      try {
+        const resp = await fetch('./gas/Code.gs');
+        const text = await resp.text();
+        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Code.gs';
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch {
+        this.statusMessage = 'El archivo se encuentra en /gas/Code.gs dentro del proyecto.';
+        this.render();
+      }
+    });
+  }
+}

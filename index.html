@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ICEICRAFT — Videojuego Educativo 3D · 7.º Grado</title>
+    <meta
+      name="description"
+      content="Videojuego educativo 3D estilo vóxel para 7.º grado alineado a la Matriz Curricular (Matemática, Lengua, Ciencias Naturales, Ciencias Sociales y Formación Ética y Ciudadana) con panel docente y sincronización con Google Sheets."
+    />
+    <meta property="og:title" content="ICEICRAFT — Videojuego Educativo 3D · 7.º Grado" />
+    <meta
+      property="og:description"
+      content="Explora mundos vóxel por materia, fabrica herramientas curriculares y resuelve desafíos alineados a los Aprendizajes Prioritarios 2026 y PCI."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./css/styles.css" />
+
+    <!-- Import Map para ejecución estática directa en GitHub Pages sin compilación -->
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <!-- Pantalla de Inicio de Sesión -->
+    <div id="auth-screen"></div>
+
+    <!-- Pantalla de Juego 3D Voxel -->
+    <div id="game-screen" class="hidden">
+      <div id="three-mount" aria-label="Mundo educativo 3D ICEICRAFT"></div>
+
+      <div class="hud-top-bar">
+        <div class="hud-card hud-left-cluster">
+          <div class="hud-brand-row">
+            <span class="hud-brand">ICEICRAFT</span>
+            <select id="hud-world-select" class="hud-world-select" aria-label="Cambiar mundo curricular"></select>
+          </div>
+          <div id="hud-student-meta" class="meta-line" style="color: #cbd5e1;"></div>
+          <div id="hud-mission-summary"></div>
+        </div>
+
+        <div class="hud-top-actions">
+          <button type="button" class="hud-btn" id="btn-open-workbench">Mesa de Crafteo</button>
+          <button type="button" class="hud-btn" id="btn-open-missions">Misiones</button>
+          <button type="button" class="hud-btn" id="btn-logout-student">Salir</button>
+        </div>
+      </div>
+
+      <div id="hud-prompt" class="hud-prompt-wrap hidden"></div>
+
+      <div id="bottom-dock" class="bottom-dock-wrap">
+        <button type="button" class="dock-collapse-tab" id="btn-collapse-dock">Ocultar barra (H)</button>
+        <div class="bottom-dock">
+          <div class="dock-group" role="group" aria-label="Modo de interacción">
+            <button type="button" class="hud-btn is-active" data-action-mode="interact">Explorar [1]</button>
+            <button type="button" class="hud-btn" data-action-mode="mine">Picar [2]</button>
+            <button type="button" class="hud-btn" data-action-mode="build">Construir [3]</button>
+            <div id="build-block-picker" class="dock-group hidden">
+              <button type="button" class="hud-btn is-active" data-build-type="stone">Piedra</button>
+              <button type="button" class="hud-btn" data-build-type="wood">Madera</button>
+              <button type="button" class="hud-btn" data-build-type="built">Dorado</button>
+            </div>
+          </div>
+
+          <span class="dock-hint">WASD mover · Espacio saltar · Arrastrar cámara · Clic/E interactuar</span>
+
+          <div class="dock-group">
+            <button type="button" class="hud-btn" id="btn-toggle-cam">Vista 3ª P.</button>
+            <button type="button" class="hud-btn" id="btn-toggle-quality">Modo Chromebook</button>
+            <button type="button" class="hud-btn" id="btn-toggle-audio">Audio: Sí</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Panel de Control Docente -->
+    <div id="teacher-screen" class="hidden"></div>
+
+    <!-- Contenedor de Modales (Desafíos, Crafteo, Cofres) -->
+    <div id="modal-root" class="modal-root hidden"></div>
+
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>

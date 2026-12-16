@@ -1,0 +1,524 @@
+import { GRADES, WORLDS, getWorldById } from './curriculum.js';
+import { VoxelWorldEngine } from './world3d.js';
+import { ChallengeManager } from './challenges.js';
+import { TeacherPanel } from './teacher.js';
+import { storage } from './storage.js';
+import { soundEngine } from './audio.js';
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+class IceicraftApp {
+  constructor() {
+    this.authScreen = document.getElementById('auth-screen');
+    this.gameScreen = document.getElementById('game-screen');
+    this.teacherScreen = document.getElementById('teacher-screen');
+    this.modalRoot = document.getElementById('modal-root');
+    this.canvasMount = document.getElementById('three-mount');
+
+    this.session = null;
+    this.activeWorldId = 'matematica';
+    this.engine = null;
+    this.challenges = new ChallengeManager(this.modalRoot, {
+      getState: () => this.getStudentState(),
+      onCraftTool: (tool) => this.handleCraftTool(tool),
+      onMissionSolved: (mission, meta) => this.handleMissionSolved(mission, meta),
+      onHintUsed: () => {}
+    });
+    this.teacherPanel = new TeacherPanel(this.teacherScreen, () => {
+      storage.logout();
+      this.showAuth();
+    });
+
+    this.hudCollapsed = false;
+    this.muted = false;
+    this.cameraMode = 'third';
+    this.actionMode = 'interact';
+    this.buildBlockType = 'stone';
+
+    this.boot();
+  }
+
+  async boot() {
+    await storage.readyPromise;
+    const saved = storage.getCurrentSession();
+    if (saved?.role === 'teacher') {
+      this.session = saved;
+      this.showTeacherPanel();
+    } else if (saved?.role === 'student') {
+      const st = storage.getStudentByCode(saved.code);
+      if (st) {
+        this.session = saved;
+        this.activeWorldId = st.lastArea || 'matematica';
+        this.showGame();
+        return;
+      }
+      this.showAuth();
+    } else {
+      this.showAuth();
+    }
+  }
+
+  getStudentState() {
+    if (!this.session || this.session.role !== 'student') {
+      return { inventory: {}, tools: {}, missions: {}, xp: 0 };
+    }
+    return storage.getStudentByCode(this.session.code) || { inventory: {}, tools: {}, missions: {}, xp: 0 };
+  }
+
+  showAuth() {
+    this.destroyEngine();
+    this.authScreen.classList.remove('hidden');
+    this.gameScreen.classList.add('hidden');
+    this.teacherScreen.classList.add('hidden');
+    this.renderAuth();
+  }
+
+  renderAuth(activeTab = 'student', errorMsg = '') {
+    const students = storage.getStudents();
+    const worldsOverview = WORLDS.map((w) => `
+      <div class="world-preview-row">
+        <span class="world-swatch" style="background-color: ${w.accent};"></span>
+        <div>
+          <strong>${escapeHtml(w.name)}</strong>
+          <div class="meta-line">${escapeHtml(w.worldTitle)} · ${w.missions.length} desafíos</div>
+        </div>
+      </div>
+    `).join('');
+
+    this.authScreen.innerHTML = `
+      <div class="auth-layout">
+        <header class="topbar">
+          <div class="brand-wordmark">ICEICRAFT</div>
+          <div class="meta-line">Matriz Curricular 7.º Grado · AP 2026 + PCI 3.º Ciclo</div>
+          <div class="topbar-actions">
+            <button type="button" class="btn btn-primary" id="btn-quick-demo">Entrar como Estudiante Demo</button>
+          </div>
+        </header>
+
+        <main class="auth-grid">
+          <section class="auth-hero">
+            <div class="meta-line">Videojuego educativo 3D estilo vóxel · Optimizado para Chromebooks</div>
+            <h1 class="hero-title">Explora mundos en bloques, fabrica herramientas y resuelve desafíos curriculares.</h1>
+            <p class="hero-lead">
+              Comienza en el Valle de Matemática (Números, Geometría SIMELA, Estadística y Proporcionalidad) y avanza por Lengua, Ciencias Naturales, Ciencias Sociales y Formación Ética y Ciudadana.
+            </p>
+            <div class="worlds-preview-list">
+              ${worldsOverview}
+            </div>
+            <div class="grades-roadmap">
+              <span class="meta-line">Escalabilidad por grado:</span>
+              ${GRADES.map((g) => `
+                <span class="${g.active ? 'grade-active' : 'grade-muted'}">${escapeHtml(g.name)}${g.active ? ' (Activo)' : ''}</span>
+              `).join(' <span aria-hidden="true">·</span> ')}
+            </div>
+          </section>
+
+          <section class="auth-card" aria-label="Inicio de sesión">
+            <div class="segmented-control full-width" role="tablist">
+              <button type="button" class="seg-btn ${activeTab === 'student' ? 'is-active' : ''}" data-auth-tab="student">Estudiante</button>
+              <button type="button" class="seg-btn ${activeTab === 'teacher' ? 'is-active' : ''}" data-auth-tab="teacher">Docente</button>
+            </div>
+
+            ${errorMsg ? `<div class="feedback-warn" role="alert">${escapeHtml(errorMsg)}</div>` : ''}
+
+            ${
+              activeTab === 'student'
+                ? `
+                  <form id="form-student-login" class="stack-form">
+                    <div class="quick-roster">
+                      <div class="meta-line">Acceso rápido de aula (toca tu código):</div>
+                      <div class="roster-grid">
+                        ${students.slice(0, 6).map((s) => `
+                          <button type="button" class="roster-btn" data-pick-student="${escapeHtml(s.code)}" data-pick-pin="${escapeHtml(s.pinPlainHint || '1234')}">
+                            <strong>${escapeHtml(s.alias)}</strong>
+                            <span class="mono-cell tabular-nums">${escapeHtml(s.code)} · ${escapeHtml(s.section)}</span>
+                          </button>
+                        `).join('')}
+                      </div>
+                    </div>
+                    <label>
+                      <span>Código escolar</span>
+                      <input type="text" id="login-st-code" class="text-input mono-cell" placeholder="Ej. EST-7A-01" value="${escapeHtml(students[0]?.code || 'EST-7A-01')}" required />
+                    </label>
+                    <label>
+                      <span>PIN de acceso (4 dígitos)</span>
+                      <input type="password" id="login-st-pin" class="text-input tabular-nums" placeholder="1234" value="1234" required />
+                    </label>
+                    <button type="submit" class="btn btn-primary btn-lg">Ingresar a la aventura 3D</button>
+                    <p class="muted-note">Protección de datos: no solicitamos correo, teléfono ni datos personales sensibles.</p>
+                  </form>
+                `
+                : `
+                  <form id="form-teacher-login" class="stack-form">
+                    <p class="lead-note">Accede al Panel de Control Docente para ver el avance de tu curso, habilitar misiones y vincular Google Sheets.</p>
+                    <label>
+                      <span>PIN de Docente</span>
+                      <input type="password" id="login-tc-pin" class="text-input" placeholder="Ingresa el PIN docente" required />
+                    </label>
+                    <button type="submit" class="btn btn-primary btn-lg">Abrir Panel Docente</button>
+                    <p class="muted-note">PIN inicial de demostración: <code class="tabular-nums">2026</code> (puedes cambiarlo dentro del panel).</p>
+                  </form>
+                `
+            }
+          </section>
+        </main>
+      </div>
+    `;
+
+    this.authScreen.querySelector('#btn-quick-demo')?.addEventListener('click', async () => {
+      const res = await storage.loginDemoStudent();
+      if (res.ok) {
+        this.session = res.session;
+        this.activeWorldId = 'matematica';
+        this.showGame();
+      }
+    });
+
+    this.authScreen.querySelectorAll('[data-auth-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.renderAuth(btn.getAttribute('data-auth-tab'));
+      });
+    });
+
+    this.authScreen.querySelectorAll('[data-pick-student]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const codeInput = this.authScreen.querySelector('#login-st-code');
+        const pinInput = this.authScreen.querySelector('#login-st-pin');
+        if (codeInput) codeInput.value = btn.getAttribute('data-pick-student');
+        if (pinInput) pinInput.value = btn.getAttribute('data-pick-pin') || '1234';
+      });
+    });
+
+    this.authScreen.querySelector('#form-student-login')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = this.authScreen.querySelector('#login-st-code').value;
+      const pin = this.authScreen.querySelector('#login-st-pin').value;
+      const res = await storage.loginStudent(code, pin);
+      if (!res.ok) {
+        this.renderAuth('student', res.error);
+        return;
+      }
+      this.session = res.session;
+      this.activeWorldId = res.student.lastArea || 'matematica';
+      this.showGame();
+    });
+
+    this.authScreen.querySelector('#form-teacher-login')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pin = this.authScreen.querySelector('#login-tc-pin').value;
+      const res = await storage.loginTeacher(pin);
+      if (!res.ok) {
+        this.renderAuth('teacher', res.error);
+        return;
+      }
+      this.session = res.session;
+      this.showTeacherPanel();
+    });
+  }
+
+  showTeacherPanel() {
+    this.destroyEngine();
+    this.authScreen.classList.add('hidden');
+    this.gameScreen.classList.add('hidden');
+    this.teacherScreen.classList.remove('hidden');
+    this.teacherPanel.render();
+  }
+
+  showGame() {
+    this.authScreen.classList.add('hidden');
+    this.teacherScreen.classList.add('hidden');
+    this.gameScreen.classList.remove('hidden');
+
+    if (!this.engine) {
+      this.engine = new VoxelWorldEngine(this.canvasMount, {
+        onChestInteract: (entry) => this.handleChestInteract(entry),
+        onWorkbenchInteract: () => this.handleWorkbenchInteract(),
+        onBeaconInteract: (mission) => this.handleBeaconInteract(mission),
+        onNearestChange: (nearest) => this.updatePromptBanner(nearest),
+        onBlueprintUpdate: () => this.updateHud(),
+        onBlockMined: () => {
+          storage.recordPickup(this.session.code, 'bloque_terreno', 1);
+          this.updateHud();
+        },
+        onBlockPlaced: () => this.updateHud(),
+        onContextLost: () => {
+          const banner = document.getElementById('hud-prompt');
+          if (banner) {
+            banner.textContent = 'Contexto WebGL pausado. Recarga la pestaña si la pantalla queda en blanco.';
+            banner.classList.remove('hidden');
+          }
+        }
+      });
+      this.engine.start();
+    }
+
+    this.loadActiveWorld();
+    this.wireGameHud();
+  }
+
+  loadActiveWorld() {
+    const worldDef = getWorldById(this.activeWorldId);
+    const st = this.getStudentState();
+    this.engine.loadWorld(worldDef, st.missions || {});
+    this.engine.setActionMode(this.actionMode, this.buildBlockType);
+    this.engine.setCameraMode(this.cameraMode);
+    this.updateHud();
+  }
+
+  handleChestInteract(entry) {
+    if (!entry.collectedAlreadyRecorded) {
+      entry.collectedAlreadyRecorded = true;
+      storage.recordPickup(this.session.code, entry.itemId, 1);
+      this.updateHud();
+    }
+    this.challenges.openChestNote(entry);
+  }
+
+  handleWorkbenchInteract() {
+    const worldDef = getWorldById(this.activeWorldId);
+    this.challenges.openWorkbench(worldDef, this.getStudentState());
+  }
+
+  handleBeaconInteract(mission) {
+    if (!storage.getMissionEnabled(mission.id)) {
+      this.modalRoot.innerHTML = `
+        <div class="modal-backdrop" data-close-modal="1"></div>
+        <div class="modal-dialog modal-sm" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">${escapeHtml(mission.title)}</h2>
+            <button type="button" class="btn btn-ghost" data-close-modal="1">Cerrar</button>
+          </div>
+          <div class="modal-body">
+            <p class="lead-note">Esta misión fue bloqueada temporalmente por tu docente desde el Panel de Control.</p>
+          </div>
+        </div>
+      `;
+      this.modalRoot.classList.remove('hidden');
+      this.modalRoot.querySelectorAll('[data-close-modal]').forEach((el) => {
+        el.addEventListener('click', () => this.challenges.close());
+      });
+      return;
+    }
+
+    const worldDef = getWorldById(this.activeWorldId);
+    const bp = this.engine.getBlueprintProgress();
+    this.challenges.openMission(mission, worldDef, this.getStudentState(), bp);
+  }
+
+  handleCraftTool(tool) {
+    storage.recordCraft(this.session.code, tool);
+    this.updateHud();
+  }
+
+  handleMissionSolved(mission, meta) {
+    storage.recordMissionSolved(this.session.code, mission, meta);
+    this.engine?.markBeaconSolved(mission.id);
+    this.updateHud();
+  }
+
+  updatePromptBanner(nearest) {
+    const el = document.getElementById('hud-prompt');
+    if (!el) return;
+    if (!nearest) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    el.innerHTML = `<button type="button" class="prompt-action-btn" id="btn-hud-interact">Pulsa <strong>[E]</strong> o toca aquí · ${escapeHtml(nearest.label)}</button>`;
+    document.getElementById('btn-hud-interact')?.addEventListener('click', () => {
+      this.engine?.interactNearest();
+    });
+  }
+
+  updateHud() {
+    const worldDef = getWorldById(this.activeWorldId);
+    const st = this.getStudentState();
+    const solvedCount = worldDef.missions.filter((m) => st.missions?.[m.id]?.completed).length;
+    const nextMission = worldDef.missions.find((m) => !st.missions?.[m.id]?.completed) || worldDef.missions[0];
+    const bp = this.engine?.getBlueprintProgress() || { filled: 0, total: 0 };
+
+    const studentLabel = document.getElementById('hud-student-meta');
+    if (studentLabel) {
+      studentLabel.textContent = `${this.session.alias} · ${this.session.section} · ${st.xp || 0} XP`;
+    }
+
+    const worldSelect = document.getElementById('hud-world-select');
+    if (worldSelect) {
+      worldSelect.value = this.activeWorldId;
+    }
+
+    const missionInfo = document.getElementById('hud-mission-summary');
+    if (missionInfo && nextMission) {
+      const toolDef = worldDef.toolCatalog?.[nextMission.requiredTool];
+      const hasTool = !nextMission.requiredTool || Boolean(st.tools?.[nextMission.requiredTool]);
+      const extraBuild = nextMission.requiresVoxelBuild && bp.total > 0 ? ` · Puente ${bp.filled}/${bp.total}` : '';
+      missionInfo.innerHTML = `
+        <div class="hud-mission-title">${escapeHtml(nextMission.title)} <span class="tabular-nums">(${solvedCount}/${worldDef.missions.length})</span></div>
+        <div class="hud-mission-sub">
+          ${escapeHtml(nextMission.eje)} · ${hasTool ? 'Herramienta lista' : `Craftear: ${escapeHtml(toolDef?.name || '')}`}${extraBuild}
+        </div>
+      `;
+    }
+
+    // Update mode buttons
+    document.querySelectorAll('[data-action-mode]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-action-mode') === this.actionMode);
+    });
+    const buildWrap = document.getElementById('build-block-picker');
+    if (buildWrap) {
+      buildWrap.classList.toggle('hidden', this.actionMode !== 'build');
+    }
+  }
+
+  wireGameHud() {
+    if (this._hudWired) return;
+    this._hudWired = true;
+
+    const worldSelect = document.getElementById('hud-world-select');
+    if (worldSelect) {
+      worldSelect.innerHTML = WORLDS.map((w) => `<option value="${w.id}">${escapeHtml(w.name)} — ${escapeHtml(w.worldTitle)}</option>`).join('');
+      worldSelect.value = this.activeWorldId;
+      worldSelect.addEventListener('change', () => {
+        this.activeWorldId = worldSelect.value;
+        this.loadActiveWorld();
+      });
+    }
+
+    document.getElementById('btn-open-workbench')?.addEventListener('click', () => this.handleWorkbenchInteract());
+    document.getElementById('btn-open-missions')?.addEventListener('click', () => this.openWorldMissionMap());
+    document.getElementById('btn-logout-student')?.addEventListener('click', () => {
+      storage.logout();
+      this.showAuth();
+    });
+
+    document.querySelectorAll('[data-action-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.actionMode = btn.getAttribute('data-action-mode');
+        this.engine?.setActionMode(this.actionMode, this.buildBlockType);
+        this.updateHud();
+      });
+    });
+
+    document.querySelectorAll('[data-build-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.buildBlockType = btn.getAttribute('data-build-type');
+        document.querySelectorAll('[data-build-type]').forEach((b) => b.classList.remove('is-active'));
+        btn.classList.add('is-active');
+        this.engine?.setActionMode('build', this.buildBlockType);
+      });
+    });
+
+    document.getElementById('btn-toggle-cam')?.addEventListener('click', (e) => {
+      this.cameraMode = this.cameraMode === 'third' ? 'first' : 'third';
+      this.engine?.setCameraMode(this.cameraMode);
+      e.currentTarget.textContent = this.cameraMode === 'third' ? 'Vista 3ª P.' : 'Vista 1ª P.';
+    });
+
+    document.getElementById('btn-toggle-quality')?.addEventListener('click', (e) => {
+      const next = this.engine.qualityMode === 'performance' ? 'balanced' : 'performance';
+      this.engine.setQualityMode(next);
+      e.currentTarget.textContent = next === 'performance' ? 'Modo Chromebook' : 'Calidad Alta';
+    });
+
+    document.getElementById('btn-toggle-audio')?.addEventListener('click', (e) => {
+      this.muted = !this.muted;
+      soundEngine.setMuted(this.muted);
+      e.currentTarget.textContent = this.muted ? 'Audio: No' : 'Audio: Sí';
+    });
+
+    document.getElementById('btn-collapse-dock')?.addEventListener('click', () => this.toggleDock());
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.code === 'KeyH') this.toggleDock();
+      if (e.code === 'KeyF') document.getElementById('btn-toggle-cam')?.click();
+      if (e.code === 'Digit1') document.querySelector('[data-action-mode="interact"]')?.click();
+      if (e.code === 'Digit2') document.querySelector('[data-action-mode="mine"]')?.click();
+      if (e.code === 'Digit3') document.querySelector('[data-action-mode="build"]')?.click();
+    });
+  }
+
+  toggleDock() {
+    this.hudCollapsed = !this.hudCollapsed;
+    const dock = document.getElementById('bottom-dock');
+    const btn = document.getElementById('btn-collapse-dock');
+    dock?.classList.toggle('is-collapsed', this.hudCollapsed);
+    if (btn) btn.textContent = this.hudCollapsed ? 'Mostrar barra (H)' : 'Ocultar barra (H)';
+  }
+
+  openWorldMissionMap() {
+    const worldDef = getWorldById(this.activeWorldId);
+    const st = this.getStudentState();
+    const invEntries = Object.entries(st.inventory || {}).filter(([, q]) => q > 0);
+
+    this.modalRoot.innerHTML = `
+      <div class="modal-backdrop" data-close-modal="1"></div>
+      <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="map-title">
+        <div class="modal-header">
+          <div>
+            <div class="meta-line">${escapeHtml(worldDef.name)} · 7.º Grado</div>
+            <h2 id="map-title" class="modal-title">${escapeHtml(worldDef.worldTitle)}</h2>
+          </div>
+          <button type="button" class="btn btn-ghost" data-close-modal="1">Cerrar</button>
+        </div>
+        <div class="modal-body">
+          <div class="inventory-strip">
+            <strong>Mochila:</strong>
+            ${
+              invEntries.length === 0
+                ? '<span class="muted-note">Explora los cofres dorados del mundo para reunir materiales y pistas.</span>'
+                : invEntries.map(([k, v]) => `<span class="tabular-nums">${escapeHtml(k.replaceAll('_', ' '))}: ${v}</span>`).join(' <span aria-hidden="true">·</span> ')
+            }
+          </div>
+          <div class="missions-list">
+            ${worldDef.missions.map((m) => {
+              const solved = Boolean(st.missions?.[m.id]?.completed);
+              const enabled = storage.getMissionEnabled(m.id);
+              return `
+                <div class="mission-row">
+                  <div>
+                    <div class="meta-line">${escapeHtml(m.eje)} · ${escapeHtml(m.ap)}</div>
+                    <h3 class="card-title">${escapeHtml(m.title)}</h3>
+                    <p class="card-sub">${escapeHtml(m.narrative)}</p>
+                  </div>
+                  <div class="mission-row-actions">
+                    <span class="status-label ${solved ? 'status-ok' : 'status-neutral'}">${solved ? 'Completada' : enabled ? 'Disponible' : 'Bloqueada'}</span>
+                    <button type="button" class="btn btn-secondary btn-sm" data-open-mission="${m.id}">Abrir desafío</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+    this.modalRoot.classList.remove('hidden');
+    this.modalRoot.querySelectorAll('[data-close-modal]').forEach((el) => {
+      el.addEventListener('click', () => this.challenges.close());
+    });
+    this.modalRoot.querySelectorAll('[data-open-mission]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const m = worldDef.missions.find((x) => x.id === btn.getAttribute('data-open-mission'));
+        if (m) this.handleBeaconInteract(m);
+      });
+    });
+  }
+
+  destroyEngine() {
+    if (this.engine) {
+      this.engine.dispose();
+      this.engine = null;
+    }
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new IceicraftApp();
+});

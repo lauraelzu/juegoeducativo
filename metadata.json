@@ -1,0 +1,6 @@
+{
+  "name": "ICEICRAFT",
+  "description": "Videojuego educativo 3D estilo vóxel para 7.º grado alineado a la Matriz Curricular (Matemática, Lengua, Ciencias Naturales, Ciencias Sociales y Formación Ética y Ciudadana) con panel docente y sincronización con Google Sheets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
