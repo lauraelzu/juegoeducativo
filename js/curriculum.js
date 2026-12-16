@@ -1,22 +1,24 @@
 /**
- * ICEICRAFT - Matriz Curricular 7.º Grado (AP 2026 + PCI 3.º Ciclo)
- * 5 Áreas curriculares × 10 desafíos cada una (50 desafíos totales) + estructura escalable por grado.
+ * ICEICRAFT - Matriz Curricular 6.º y 7.º Grado (AP 2026 + PCI 3.º Ciclo)
+ * 2 Grados activos × 5 Áreas curriculares × 10 desafíos cada una (100 desafíos totales).
  */
 
+import { WORLDS_6TO } from './curriculum_6to.js';
+
 export const GRADES = [
+  {
+    id: '6to',
+    name: '6.º Grado',
+    cycle: '2.º Ciclo · Primaria',
+    active: true,
+    note: 'Matriz completa AP 2026 + PCI activa (50 desafíos)'
+  },
   {
     id: '7mo',
     name: '7.º Grado',
     cycle: '3.º Ciclo · Primaria',
     active: true,
     note: 'Matriz completa AP 2026 + PCI activa (50 desafíos)'
-  },
-  {
-    id: '6to',
-    name: '6.º Grado',
-    cycle: '2.º Ciclo · Primaria',
-    active: false,
-    note: 'Estructura preparada para próxima expansión'
   },
   {
     id: '5to',
@@ -1241,7 +1243,9 @@ export const WORLDS = [
         narrative: 'Identifica la función de cada convención cartográfica para interpretar rutas e integraciones físicas sin errores.',
         requiredTool: 'brujula_historica',
         beaconPos: { x: -6, z: -12 },
-        chestPositions: [],
+        chestPositions: [
+          { x: -11, z: -11, itemId: 'vestigio_litico', label: 'Vestigio Lítico', clue: 'La leyenda del mapa indica el significado de cada color, símbolo y límite.' }
+        ],
         challengeType: 'classifier_buckets',
         hints: ['La escala muestra la proporción entre el mapa y la realidad; las referencias explican los símbolos.'],
         data: {
@@ -1694,15 +1698,37 @@ export const WORLDS = [
   }
 ];
 
-export function getWorldById(id) {
-  return WORLDS.find((w) => w.id === id) || WORLDS[0];
+export const WORLDS_7MO = WORLDS;
+
+export const WORLDS_BY_GRADE = {
+  '6to': WORLDS_6TO,
+  '7mo': WORLDS_7MO
+};
+
+export function getWorldsForGrade(gradeId = '7mo') {
+  return WORLDS_BY_GRADE[gradeId] || WORLDS_7MO;
 }
 
-export function getAllMissionsFlat() {
+export function getWorldById(id, gradeId = '7mo') {
+  const list = getWorldsForGrade(gradeId);
+  return list.find((w) => w.id === id) || list[0];
+}
+
+export function getAllMissionsFlat(gradeId = null) {
+  const grades = gradeId ? [gradeId] : Object.keys(WORLDS_BY_GRADE);
   const list = [];
-  for (const w of WORLDS) {
-    for (const m of w.missions) {
-      list.push({ ...m, areaName: w.name, worldTitle: w.worldTitle, accent: w.accent });
+  for (const gId of grades) {
+    const worlds = getWorldsForGrade(gId);
+    for (const w of worlds) {
+      for (const m of w.missions) {
+        list.push({
+          ...m,
+          gradeId: w.gradeId || gId,
+          areaName: w.name,
+          worldTitle: w.worldTitle,
+          accent: w.accent
+        });
+      }
     }
   }
   return list;

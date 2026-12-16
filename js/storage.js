@@ -76,6 +76,36 @@ const DEFAULT_STUDENTS = [
     inventory: {},
     lastArea: 'lengua',
     lastActive: '2026-10-15T08:30:00Z'
+  },
+  {
+    code: 'EST-6A-01',
+    alias: 'Sofía P.',
+    section: '6.º A',
+    gradeId: '6to',
+    pinPlainHint: '1234',
+    xp: 150,
+    missions: {
+      mat6_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-14T10:00:00Z' }
+    },
+    tools: { decodificador6: true },
+    inventory: { ficha_decimal: 2, cristal_divisor: 1 },
+    lastArea: 'matematica',
+    lastActive: '2026-10-14T10:00:00Z'
+  },
+  {
+    code: 'EST-6B-02',
+    alias: 'Mateo V.',
+    section: '6.º B',
+    gradeId: '6to',
+    pinPlainHint: '2345',
+    xp: 150,
+    missions: {
+      len6_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T09:15:00Z' }
+    },
+    tools: { pluma6: true },
+    inventory: { pergamino6: 2, tinta6: 1 },
+    lastArea: 'lengua',
+    lastActive: '2026-10-15T09:15:00Z'
   }
 ];
 
@@ -120,9 +150,18 @@ class StorageManager {
       }
       const parsed = JSON.parse(raw);
       const fallback = createInitialStore();
+      const mergedStudents = Array.isArray(parsed.students) ? [...parsed.students] : structuredClone(DEFAULT_STUDENTS);
+      if (!mergedStudents.some((s) => s.gradeId === '6to')) {
+        DEFAULT_STUDENTS.filter((s) => s.gradeId === '6to').forEach((s) => {
+          if (!mergedStudents.some((m) => m.code === s.code)) {
+            mergedStudents.push(structuredClone(s));
+          }
+        });
+      }
       return {
         ...fallback,
         ...parsed,
+        students: mergedStudents,
         gasUrl: fallback.gasUrl || parsed.gasUrl || '',
         missionConfig: { ...fallback.missionConfig, ...(parsed.missionConfig || {}) }
       };
@@ -194,10 +233,17 @@ class StorageManager {
     return { ok: true, session, student: st };
   }
 
-  async loginDemoStudent() {
+  async loginDemoStudent(gradeId = '7mo') {
     await this.readyPromise;
-    const st = this.store.students[0];
-    const session = { role: 'student', code: st.code, alias: st.alias, section: st.section, gradeId: st.gradeId, demo: true };
+    const st = this.store.students.find((s) => (s.gradeId || '7mo') === gradeId) || this.store.students[0];
+    const session = {
+      role: 'student',
+      code: st.code,
+      alias: st.alias,
+      section: st.section,
+      gradeId: st.gradeId || gradeId,
+      demo: true
+    };
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
     return { ok: true, session, student: st };
   }
@@ -215,7 +261,7 @@ class StorageManager {
         return { ok: false, error: 'PIN docente incorrecto.' };
       }
     }
-    const session = { role: 'teacher', alias: 'Docente 7.º Grado' };
+    const session = { role: 'teacher', alias: 'Docente ICEICRAFT' };
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
     return { ok: true, session };
   }
@@ -241,17 +287,21 @@ class StorageManager {
     sessionStorage.removeItem(SESSION_KEY);
   }
 
-  async upsertStudent({ code, alias, section, pin }) {
+  async upsertStudent({ code, alias, section, gradeId = '7mo', pin }) {
     await this.readyPromise;
     const cleanCode = String(code).trim().toUpperCase();
     if (!cleanCode || !alias) return { ok: false, error: 'Completa el código y alias del estudiante.' };
+    const cleanGrade = gradeId === '6to' ? '6to' : '7mo';
+    const defaultSection = cleanGrade === '6to' ? '6.º A' : '7.º A';
+    const cleanSection = String(section || '').trim() || defaultSection;
     const existing = this.getStudentByCode(cleanCode);
     const pinStr = String(pin || '1234').trim();
     const pinHash = await sha256Hex(`icei:est:${pinStr}`);
 
     if (existing) {
       existing.alias = alias.trim();
-      existing.section = section.trim() || '7.º A';
+      existing.section = cleanSection;
+      existing.gradeId = cleanGrade;
       if (pin) {
         existing.pinHash = pinHash;
         existing.pinPlainHint = pinStr;
@@ -260,8 +310,8 @@ class StorageManager {
       this.store.students.push({
         code: cleanCode,
         alias: alias.trim(),
-        section: section.trim() || '7.º A',
-        gradeId: '7mo',
+        section: cleanSection,
+        gradeId: cleanGrade,
         pinHash,
         pinPlainHint: pinStr,
         xp: 0,
@@ -276,7 +326,8 @@ class StorageManager {
     this.pushToGas('upsertStudent', {
       code: cleanCode,
       alias: alias.trim(),
-      section: section.trim() || '7.º A',
+      section: cleanSection,
+      gradeId: cleanGrade,
       pinHash
     });
     return { ok: true };
@@ -413,11 +464,12 @@ class StorageManager {
       remote.students.forEach((rs) => {
         const local = this.getStudentByCode(rs.code);
         if (!local) {
+          const inferredGrade = rs.gradeId || (String(rs.section || '').startsWith('6') ? '6to' : '7mo');
           this.store.students.push({
             code: rs.code,
             alias: rs.alias,
-            section: rs.section || '7.º A',
-            gradeId: '7mo',
+            section: rs.section || (inferredGrade === '6to' ? '6.º A' : '7.º A'),
+            gradeId: inferredGrade,
             pinHash: rs.pinHash || '',
             xp: Number(rs.xp) || 0,
             missions: rs.missions || {},
@@ -443,14 +495,19 @@ class StorageManager {
     return { ok: false, message: 'Cola enviada, pero no se pudo leer el listado remoto.' };
   }
 
-  exportCsv() {
-    const missions = getAllMissionsFlat();
-    const header = ['Codigo', 'Alias', 'Seccion', 'XP', 'Misiones_Completadas', 'Total_Misiones', 'Ultima_Area', 'Ultima_Actividad'];
-    const rows = this.store.students.map((s) => {
+  exportCsv(gradeFilter = 'all') {
+    const list = gradeFilter === 'all'
+      ? this.store.students
+      : this.store.students.filter((s) => (s.gradeId || '7mo') === gradeFilter);
+    const header = ['Codigo', 'Alias', 'Grado', 'Seccion', 'XP', 'Misiones_Completadas', 'Total_Misiones', 'Ultima_Area', 'Ultima_Actividad'];
+    const rows = list.map((s) => {
+      const gId = s.gradeId || '7mo';
+      const missions = getAllMissionsFlat(gId);
       const doneCount = missions.filter((m) => s.missions?.[m.id]?.completed).length;
       return [
         s.code,
         `"${(s.alias || '').replaceAll('"', '""')}"`,
+        gId === '6to' ? '6.º Grado' : '7.º Grado',
         `"${(s.section || '').replaceAll('"', '""')}"`,
         s.xp || 0,
         doneCount,

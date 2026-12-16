@@ -1,24 +1,24 @@
-# Instructivo Básico de Usuario — ICEICRAFT (7.º Grado)
+# Instructivo Básico de Usuario — ICEICRAFT (6.º y 7.º Grado)
 
-**ICEICRAFT** es un videojuego educativo 3D estilo vóxel alineado a la Matriz Curricular de 7.º grado (AP 2026 + PCI) con **50 desafíos** distribuidos en **5 áreas** (10 por materia): **Matemática**, **Lengua**, **Ciencias Naturales**, **Ciencias Sociales** y **Formación Ética y Ciudadana**.
+**ICEICRAFT** es un videojuego educativo 3D estilo vóxel alineado a las Matrices Curriculares de **6.º y 7.º grado** (AP 2026 + PCI) con **100 desafíos totales** (50 por grado, 10 por materia) distribuidos en **5 áreas**: **Matemática**, **Lengua**, **Ciencias Naturales**, **Ciencias Sociales** y **Formación Ética y Ciudadana**.
 
 ---
 
 ## 1. Cómo jugar (Estudiantes)
 
 1. **Inicia sesión:**
-   - Selecciona la pestaña **Estudiante**.
-   - Toca tu código escolar en la lista rápida o escríbelo manualmente (ej. `EST-7A-01`) junto con tu **PIN de 4 dígitos**.
+   - Selecciona tu grado (**6.º Grado** o **7.º Grado**) y la pestaña **Estudiante**.
+   - Toca tu código escolar en la lista rápida o escríbelo manualmente (ej. `EST-6A-01` o `EST-7A-01`) junto con tu **PIN de 4 dígitos**.
    - No se solicitan correos electrónicos ni datos personales.
 2. **Explora el mundo 3D:**
-   - Comenzarás en el **Valle de los Números y la Medida (Matemática)**.
+   - Comenzarás en el mundo de **Matemática**.
    - Busca los **cofres dorados** repartidos por el mapa: al abrirlos obtienes pistas de estudio y materiales.
 3. **Fabrica herramientas en la Mesa de Crafteo:**
    - Acércate a la **Mesa de Crafteo** en el centro de la plaza (o pulsa el botón **Mesa de Crafteo** arriba a la derecha) para construir la herramienta necesaria con tus materiales.
 4. **Resuelve los 10 desafíos del área:**
    - Acércate a cualquier **baliza luminosa** (o abre **Misiones** arriba a la derecha) para iniciar el desafío.
    - Si cometes un error, **no pierdes puntos**: puedes pedir pistas graduadas y volver a intentarlo.
-   - Cambia de materia cuando quieras desde el selector superior izquierdo.
+   - Cambia de grado o de materia cuando quieras desde los selectores superiores izquierdos.
 
 ---
 

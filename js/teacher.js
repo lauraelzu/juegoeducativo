@@ -1,4 +1,4 @@
-import { GRADES, WORLDS, getAllMissionsFlat } from './curriculum.js';
+import { GRADES, getWorldsForGrade, getWorldById, getAllMissionsFlat } from './curriculum.js';
 import { storage } from './storage.js';
 
 function escapeHtml(str) {
@@ -21,24 +21,36 @@ export class TeacherPanel {
     this.onExit = onExit;
     this.onOpenGuide = onOpenGuide;
     this.activeTab = 'resumen';
-    this.selectedGrade = '7mo';
+    this.selectedGrade = '6to';
+    this.rosterGradeFilter = 'all';
     this.selectedArea = 'all';
     this.statusMessage = '';
   }
 
   render() {
-    const students = storage.getStudents();
-    const allMissions = getAllMissionsFlat();
-    const totalPossible = Math.max(1, students.length * allMissions.length);
-    const totalDone = students.reduce((acc, st) => {
-      return acc + allMissions.filter((m) => st.missions?.[m.id]?.completed).length;
-    }, 0);
-    const avgPct = Math.round((totalDone / totalPossible) * 100);
-    const mathMissions = allMissions.filter((m) => m.areaId === 'matematica');
-    const mathDone = students.reduce((acc, st) => {
-      return acc + mathMissions.filter((m) => st.missions?.[m.id]?.completed).length;
-    }, 0);
-    const mathPct = Math.round((mathDone / Math.max(1, students.length * mathMissions.length)) * 100);
+    const allStudents = storage.getStudents();
+    const students = this.rosterGradeFilter === 'all'
+      ? allStudents
+      : allStudents.filter((s) => (s.gradeId || '7mo') === this.rosterGradeFilter);
+
+    const kpiMetrics = students.reduce(
+      (acc, st) => {
+        const gMissions = getAllMissionsFlat(st.gradeId || '7mo');
+        const gMath = gMissions.filter((m) => m.areaId === 'matematica');
+        acc.totalPossible += gMissions.length;
+        acc.totalDone += gMissions.filter((m) => st.missions?.[m.id]?.completed).length;
+        acc.mathPossible += gMath.length;
+        acc.mathDone += gMath.filter((m) => st.missions?.[m.id]?.completed).length;
+        return acc;
+      },
+      { totalPossible: 0, totalDone: 0, mathPossible: 0, mathDone: 0 }
+    );
+
+    const avgPct = Math.round((kpiMetrics.totalDone / Math.max(1, kpiMetrics.totalPossible)) * 100);
+    const mathPct = Math.round((kpiMetrics.mathDone / Math.max(1, kpiMetrics.mathPossible)) * 100);
+    const mathDone = kpiMetrics.mathDone;
+    const totalDone = kpiMetrics.totalDone;
+    const mathPossible = kpiMetrics.mathPossible;
 
     const tabs = [
       { id: 'resumen', label: 'Resumen' },
@@ -66,10 +78,15 @@ export class TeacherPanel {
         <main class="teacher-main">
           <div class="teacher-head-row">
             <div>
-              <div class="meta-line">Panel de Control Docente · 7.º Grado · AP 2026 + PCI</div>
+              <div class="meta-line">Panel de Control Docente · 6.º y 7.º Grado · AP 2026 + PCI</div>
               <h1 class="page-title">Seguimiento Curricular y Gestión de Aula</h1>
             </div>
             <div class="head-actions row-actions">
+              <div class="segmented-control" role="tablist" aria-label="Filtrar curso por grado">
+                <button type="button" class="seg-btn ${this.rosterGradeFilter === 'all' ? 'is-active' : ''}" data-roster-grade="all">Todos</button>
+                <button type="button" class="seg-btn ${this.rosterGradeFilter === '6to' ? 'is-active' : ''}" data-roster-grade="6to">6.º Grado</button>
+                <button type="button" class="seg-btn ${this.rosterGradeFilter === '7mo' ? 'is-active' : ''}" data-roster-grade="7mo">7.º Grado</button>
+              </div>
               <button type="button" class="btn btn-secondary" id="btn-teacher-guide">Instructivo</button>
               <button type="button" class="btn btn-secondary" id="btn-export-csv">Descargar CSV</button>
             </div>
@@ -86,7 +103,7 @@ export class TeacherPanel {
             <div class="kpi-card">
               <div class="kpi-label">Avance en Matemática</div>
               <div class="kpi-value tabular-nums">${mathPct}%</div>
-              <div class="kpi-sub">${mathDone} de ${students.length * mathMissions.length} misiones resueltas</div>
+              <div class="kpi-sub">${mathDone} de ${mathPossible} misiones resueltas</div>
             </div>
             <div class="kpi-card">
               <div class="kpi-label">Cobertura global 5 áreas</div>
@@ -101,7 +118,7 @@ export class TeacherPanel {
           </section>
 
           <section class="teacher-content">
-            ${this.renderActiveTab(students, allMissions)}
+            ${this.renderActiveTab(students)}
           </section>
         </main>
       </div>
@@ -110,17 +127,32 @@ export class TeacherPanel {
     this.wireEvents();
   }
 
-  renderActiveTab(students, allMissions) {
+  renderActiveTab(students) {
+    const gradeLabelFilter = this.rosterGradeFilter === 'all'
+      ? '6.º y 7.º Grado'
+      : this.rosterGradeFilter === '6to'
+        ? '6.º Grado'
+        : '7.º Grado';
+
     if (this.activeTab === 'resumen') {
-      const areaRows = WORLDS.map((w) => {
-        const totalM = w.missions.length * Math.max(1, students.length);
-        const solvedM = students.reduce((acc, s) => acc + w.missions.filter((m) => s.missions?.[m.id]?.completed).length, 0);
-        const pct = Math.round((solvedM / totalM) * 100);
+      const refWorlds = getWorldsForGrade(this.rosterGradeFilter === '6to' ? '6to' : '7mo');
+      const areaRows = refWorlds.map((w) => {
+        let totalM = 0;
+        let solvedM = 0;
+        students.forEach((s) => {
+          const stWorld = getWorldById(w.id, s.gradeId || '7mo');
+          totalM += stWorld.missions.length;
+          solvedM += stWorld.missions.filter((m) => s.missions?.[m.id]?.completed).length;
+        });
+        const pct = Math.round((solvedM / Math.max(1, totalM)) * 100);
+        const subText = this.rosterGradeFilter === 'all'
+          ? '10 misiones por grado'
+          : `${w.worldTitle} · ${w.missions.length} misiones`;
         return `
           <div class="area-progress-row">
             <div class="area-progress-meta">
               <strong>${escapeHtml(w.name)}</strong>
-              <span class="meta-line">${escapeHtml(w.worldTitle)} · ${w.missions.length} misiones</span>
+              <span class="meta-line">${escapeHtml(subText)}</span>
             </div>
             <div class="progress-bar-wrap" aria-label="${pct}% completado">
               <div class="progress-bar-fill" style="width: ${pct}%; background-color: ${w.accent};"></div>
@@ -132,16 +164,20 @@ export class TeacherPanel {
 
       return `
         <div class="panel-card">
-          <h2 class="section-title">Cobertura por Área Curricular (7.º Grado)</h2>
+          <h2 class="section-title">Cobertura por Área Curricular (${escapeHtml(gradeLabelFilter)})</h2>
           <div class="area-progress-list">${areaRows}</div>
         </div>
       `;
     }
 
     if (this.activeTab === 'matriz') {
+      const gradeDef = GRADES.find((g) => g.id === this.selectedGrade);
+      const gradeActive = Boolean(gradeDef?.active);
+      const gradeWorlds = getWorldsForGrade(this.selectedGrade);
+      const gradeMissions = gradeActive ? getAllMissionsFlat(this.selectedGrade) : [];
       const filteredMissions = this.selectedArea === 'all'
-        ? allMissions
-        : allMissions.filter((m) => m.areaId === this.selectedArea);
+        ? gradeMissions
+        : gradeMissions.filter((m) => m.areaId === this.selectedArea);
 
       return `
         <div class="panel-card">
@@ -155,7 +191,7 @@ export class TeacherPanel {
             </div>
             <div class="segmented-control" role="tablist" aria-label="Área curricular">
               <button type="button" class="seg-btn ${this.selectedArea === 'all' ? 'is-active' : ''}" data-area-filter="all">Todas</button>
-              ${WORLDS.map((w) => `
+              ${gradeWorlds.map((w) => `
                 <button type="button" class="seg-btn ${this.selectedArea === w.id ? 'is-active' : ''}" data-area-filter="${w.id}">
                   ${escapeHtml(w.name)}
                 </button>
@@ -164,9 +200,9 @@ export class TeacherPanel {
           </div>
 
           ${
-            this.selectedGrade !== '7mo'
+            !gradeActive
               ? `<div class="empty-state">
-                  <h3>Estructura preparada para ${escapeHtml(GRADES.find((g) => g.id === this.selectedGrade)?.name || '')}</h3>
+                  <h3>Estructura preparada para ${escapeHtml(gradeDef?.name || '')}</h3>
                   <p>La arquitectura curricular permite incorporar las misiones de este grado reutilizando el motor vóxel 3D y los ejes AP/PCI institucionales.</p>
                 </div>`
               : `<div class="table-wrap">
@@ -176,7 +212,7 @@ export class TeacherPanel {
                         <th>Área</th>
                         <th>Eje / Bloque</th>
                         <th>AP / PCI</th>
-                        <th>Misión en ICEICRAFT</th>
+                        <th>Misión en ICEICRAFT (${escapeHtml(gradeDef?.name || '')})</th>
                         <th>Tipo de enigma</th>
                         <th>Estado en aula</th>
                       </tr>
@@ -211,14 +247,14 @@ export class TeacherPanel {
       return `
         <div class="split-dashboard">
           <div class="panel-card">
-            <h2 class="section-title">Progreso por Estudiante</h2>
+            <h2 class="section-title">Progreso por Estudiante (${escapeHtml(gradeLabelFilter)})</h2>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
                     <th>Código</th>
                     <th>Alias</th>
-                    <th>Sección</th>
+                    <th>Grado / Sección</th>
                     <th>XP</th>
                     <th>Misiones</th>
                     <th>Última área</th>
@@ -226,14 +262,15 @@ export class TeacherPanel {
                 </thead>
                 <tbody>
                   ${students.map((s) => {
-                    const done = allMissions.filter((m) => s.missions?.[m.id]?.completed).length;
+                    const stMissions = getAllMissionsFlat(s.gradeId || '7mo');
+                    const done = stMissions.filter((m) => s.missions?.[m.id]?.completed).length;
                     return `
                       <tr>
                         <td class="mono-cell tabular-nums">${escapeHtml(s.code)}</td>
                         <td><strong>${escapeHtml(s.alias)}</strong></td>
                         <td>${escapeHtml(s.section)}</td>
                         <td class="tabular-nums">${s.xp || 0}</td>
-                        <td class="tabular-nums">${done}/${allMissions.length}</td>
+                        <td class="tabular-nums">${done}/${stMissions.length}</td>
                         <td>${escapeHtml(s.lastArea || 'matematica')}</td>
                       </tr>
                     `;
@@ -248,8 +285,15 @@ export class TeacherPanel {
             <p class="lead-note">Por protección de datos (PCI / ESI), utiliza códigos escolares y alias sin apellidos completos ni correos personales.</p>
             <form id="form-add-student" class="stack-form">
               <label>
+                <span>Grado escolar</span>
+                <select id="st-grade" class="text-input">
+                  <option value="6to" ${this.rosterGradeFilter === '6to' ? 'selected' : ''}>6.º Grado</option>
+                  <option value="7mo" ${this.rosterGradeFilter !== '6to' ? 'selected' : ''}>7.º Grado</option>
+                </select>
+              </label>
+              <label>
                 <span>Código escolar</span>
-                <input type="text" id="st-code" class="text-input" placeholder="Ej. EST-7A-04" required />
+                <input type="text" id="st-code" class="text-input" placeholder="Ej. EST-6A-03 o EST-7A-04" required />
               </label>
               <label>
                 <span>Alias / Nombre corto</span>
@@ -257,7 +301,7 @@ export class TeacherPanel {
               </label>
               <label>
                 <span>Sección</span>
-                <input type="text" id="st-section" class="text-input" value="7.º A" required />
+                <input type="text" id="st-section" class="text-input" value="${this.rosterGradeFilter === '6to' ? '6.º A' : '7.º A'}" required />
               </label>
               <label>
                 <span>PIN numérico (4 dígitos)</span>
@@ -345,13 +389,20 @@ export class TeacherPanel {
       });
     });
 
+    this.container.querySelectorAll('[data-roster-grade]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.rosterGradeFilter = btn.getAttribute('data-roster-grade');
+        this.render();
+      });
+    });
+
     this.container.querySelector('#btn-export-csv')?.addEventListener('click', () => {
-      const csv = storage.exportCsv();
+      const csv = storage.exportCsv(this.rosterGradeFilter);
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `iceicraft_7mo_progreso_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `iceicraft_${this.rosterGradeFilter}_progreso_${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     });
@@ -380,13 +431,21 @@ export class TeacherPanel {
       });
     });
 
+    this.container.querySelector('#st-grade')?.addEventListener('change', (e) => {
+      const sec = this.container.querySelector('#st-section');
+      if (!sec) return;
+      if (e.currentTarget.value === '6to' && sec.value === '7.º A') sec.value = '6.º A';
+      if (e.currentTarget.value === '7mo' && sec.value === '6.º A') sec.value = '7.º A';
+    });
+
     this.container.querySelector('#form-add-student')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const gradeId = this.container.querySelector('#st-grade')?.value || '7mo';
       const code = this.container.querySelector('#st-code').value;
       const alias = this.container.querySelector('#st-alias').value;
       const section = this.container.querySelector('#st-section').value;
       const pin = this.container.querySelector('#st-pin').value;
-      const res = await storage.upsertStudent({ code, alias, section, pin });
+      const res = await storage.upsertStudent({ code, alias, section, gradeId, pin });
       this.statusMessage = res.ok ? `Estudiante ${code.toUpperCase()} guardado correctamente.` : res.error;
       this.render();
     });

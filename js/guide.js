@@ -39,7 +39,7 @@ export class UserGuideModal {
       <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="guide-title">
         <div class="modal-header">
           <div>
-            <div class="meta-line">Ayuda rápida · ICEICRAFT 7.º Grado</div>
+            <div class="meta-line">Ayuda rápida · ICEICRAFT 6.º y 7.º Grado</div>
             <h2 id="guide-title" class="modal-title">Instructivo básico de uso</h2>
           </div>
           <button type="button" class="btn btn-ghost" data-close-guide="1">Cerrar</button>
@@ -82,8 +82,8 @@ export class UserGuideModal {
       return `
         <div class="guide-steps">
           <div class="callout-box">
-            <div class="callout-title">1. Ingresa con tu código escolar</div>
-            <p class="lead-note">Toca tu nombre o escribe tu código (por ejemplo <code>EST-7A-01</code>) y tu PIN de 4 dígitos. No necesitas correo electrónico ni datos personales.</p>
+            <div class="callout-title">1. Elige tu grado e ingresa con tu código escolar</div>
+            <p class="lead-note">Selecciona <strong>6.º Grado</strong> o <strong>7.º Grado</strong>, toca tu código (por ejemplo <code>EST-6A-01</code> o <code>EST-7A-01</code>) y tu PIN de 4 dígitos. También puedes cambiar de grado o materia desde los selectores arriba a la izquierda.</p>
           </div>
           <div class="callout-box">
             <div class="callout-title">2. Explora el mundo 3D y busca cofres</div>

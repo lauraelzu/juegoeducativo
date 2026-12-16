@@ -1,4 +1,4 @@
-import { GRADES, WORLDS, getWorldById } from './curriculum.js';
+import { GRADES, getWorldsForGrade, getWorldById } from './curriculum.js';
 import { VoxelWorldEngine } from './world3d.js';
 import { ChallengeManager } from './challenges.js';
 import { TeacherPanel } from './teacher.js';
@@ -24,6 +24,8 @@ class IceicraftApp {
     this.canvasMount = document.getElementById('three-mount');
 
     this.session = null;
+    this.authGradeId = '6to';
+    this.activeGradeId = '7mo';
     this.activeWorldId = 'matematica';
     this.engine = null;
     this.challenges = new ChallengeManager(this.modalRoot, {
@@ -61,6 +63,7 @@ class IceicraftApp {
       const st = storage.getStudentByCode(saved.code);
       if (st) {
         this.session = saved;
+        this.activeGradeId = st.gradeId || saved.gradeId || '7mo';
         this.activeWorldId = st.lastArea || 'matematica';
         this.showGame();
         return;
@@ -87,8 +90,14 @@ class IceicraftApp {
   }
 
   renderAuth(activeTab = 'student', errorMsg = '') {
-    const students = storage.getStudents();
-    const worldsOverview = WORLDS.map((w) => `
+    const allStudents = storage.getStudents();
+    const gradeStudents = allStudents.filter((s) => (s.gradeId || '7mo') === this.authGradeId);
+    const rosterStudents = gradeStudents.length > 0 ? gradeStudents : allStudents;
+    const activeGradeObj = GRADES.find((g) => g.id === this.authGradeId) || GRADES[0];
+    const worldsForGrade = getWorldsForGrade(this.authGradeId);
+    const activeGrades = GRADES.filter((g) => g.active);
+
+    const worldsOverview = worldsForGrade.map((w) => `
       <div class="world-preview-row">
         <span class="world-swatch" style="background-color: ${w.accent};"></span>
         <div>
@@ -102,9 +111,9 @@ class IceicraftApp {
       <div class="auth-layout">
         <header class="topbar">
           <div class="brand-wordmark">ICEICRAFT</div>
-          <div class="meta-line">Matriz Curricular 7.º Grado · AP 2026 + PCI 3.º Ciclo</div>
+          <div class="meta-line">Matriz Curricular 6.º y 7.º Grado · AP 2026 + PCI</div>
           <div class="topbar-actions">
-            <button type="button" class="btn btn-primary" id="btn-quick-demo">Entrar como Estudiante Demo</button>
+            <button type="button" class="btn btn-primary" id="btn-quick-demo">Entrar Demo ${escapeHtml(activeGradeObj.name)}</button>
           </div>
         </header>
 
@@ -113,8 +122,15 @@ class IceicraftApp {
             <div class="meta-line">Videojuego educativo 3D estilo vóxel · Optimizado para Chromebooks</div>
             <h1 class="hero-title">Explora mundos en bloques, fabrica herramientas y resuelve desafíos curriculares.</h1>
             <p class="hero-lead">
-              Comienza en el Valle de Matemática (Números, Geometría SIMELA, Estadística y Proporcionalidad) y avanza por Lengua, Ciencias Naturales, Ciencias Sociales y Formación Ética y Ciudadana.
+              Aventura educativa alineada a la Matriz Curricular de 6.º y 7.º grado en Matemática, Lengua, Ciencias Naturales, Ciencias Sociales y Formación Ética y Ciudadana (100 desafíos totales).
             </p>
+            <div class="segmented-control" role="tablist" aria-label="Seleccionar grado curricular" style="margin-bottom: 1rem;">
+              ${activeGrades.map((g) => `
+                <button type="button" class="seg-btn ${this.authGradeId === g.id ? 'is-active' : ''}" data-auth-grade="${g.id}">
+                  ${escapeHtml(g.name)} (${escapeHtml(g.cycle)})
+                </button>
+              `).join('')}
+            </div>
             <div class="worlds-preview-list">
               ${worldsOverview}
             </div>
@@ -142,9 +158,9 @@ class IceicraftApp {
                 ? `
                   <form id="form-student-login" class="stack-form">
                     <div class="quick-roster">
-                      <div class="meta-line">Acceso rápido de aula (toca tu código):</div>
+                      <div class="meta-line">Acceso rápido de ${escapeHtml(activeGradeObj.name)} (toca tu código):</div>
                       <div class="roster-grid">
-                        ${students.slice(0, 6).map((s) => `
+                        ${rosterStudents.slice(0, 6).map((s) => `
                           <button type="button" class="roster-btn" data-pick-student="${escapeHtml(s.code)}" data-pick-pin="${escapeHtml(s.pinPlainHint || '1234')}">
                             <strong>${escapeHtml(s.alias)}</strong>
                             <span class="mono-cell tabular-nums">${escapeHtml(s.code)} · ${escapeHtml(s.section)}</span>
@@ -154,11 +170,11 @@ class IceicraftApp {
                     </div>
                     <label>
                       <span>Código escolar</span>
-                      <input type="text" id="login-st-code" class="text-input mono-cell" placeholder="Ej. EST-7A-01" value="${escapeHtml(students[0]?.code || 'EST-7A-01')}" required />
+                      <input type="text" id="login-st-code" class="text-input mono-cell" placeholder="Ej. EST-6A-01" value="${escapeHtml(rosterStudents[0]?.code || 'EST-6A-01')}" required />
                     </label>
                     <label>
                       <span>PIN de acceso (4 dígitos)</span>
-                      <input type="password" id="login-st-pin" class="text-input tabular-nums" placeholder="1234" value="1234" required />
+                      <input type="password" id="login-st-pin" class="text-input tabular-nums" placeholder="1234" value="${escapeHtml(rosterStudents[0]?.pinPlainHint || '1234')}" required />
                     </label>
                     <button type="submit" class="btn btn-primary btn-lg">Ingresar a la aventura 3D</button>
                     <p class="muted-note">Protección de datos: no solicitamos correo, teléfono ni datos personales sensibles.</p>
@@ -166,7 +182,7 @@ class IceicraftApp {
                 `
                 : `
                   <form id="form-teacher-login" class="stack-form">
-                    <p class="lead-note">Accede al Panel de Control Docente para ver el avance de tu curso, habilitar misiones y vincular Google Sheets.</p>
+                    <p class="lead-note">Accede al Panel de Control Docente para ver el avance de 6.º y 7.º grado, habilitar misiones y vincular Google Sheets.</p>
                     <label>
                       <span>PIN de Docente</span>
                       <input type="password" id="login-tc-pin" class="text-input" placeholder="Ingresa el PIN docente" required />
@@ -182,9 +198,10 @@ class IceicraftApp {
     `;
 
     this.authScreen.querySelector('#btn-quick-demo')?.addEventListener('click', async () => {
-      const res = await storage.loginDemoStudent();
+      const res = await storage.loginDemoStudent(this.authGradeId);
       if (res.ok) {
         this.session = res.session;
+        this.activeGradeId = res.student.gradeId || this.authGradeId;
         this.activeWorldId = 'matematica';
         this.showGame();
       }
@@ -192,6 +209,13 @@ class IceicraftApp {
 
     this.authScreen.querySelector('#btn-auth-guide')?.addEventListener('click', () => {
       this.guide.open('student');
+    });
+
+    this.authScreen.querySelectorAll('[data-auth-grade]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.authGradeId = btn.getAttribute('data-auth-grade');
+        this.renderAuth(activeTab);
+      });
     });
 
     this.authScreen.querySelectorAll('[data-auth-tab]').forEach((btn) => {
@@ -219,6 +243,7 @@ class IceicraftApp {
         return;
       }
       this.session = res.session;
+      this.activeGradeId = res.student.gradeId || '7mo';
       this.activeWorldId = res.student.lastArea || 'matematica';
       this.showGame();
     });
@@ -272,17 +297,40 @@ class IceicraftApp {
       this.engine.start();
     }
 
-    this.loadActiveWorld();
     this.wireGameHud();
+    this.loadActiveWorld();
   }
 
   loadActiveWorld() {
-    const worldDef = getWorldById(this.activeWorldId);
+    const worldDef = getWorldById(this.activeWorldId, this.activeGradeId);
     const st = this.getStudentState();
+    this.syncGradeAndWorldSelectors();
     this.engine.loadWorld(worldDef, st.missions || {});
     this.engine.setActionMode(this.actionMode, this.buildBlockType);
     this.engine.setCameraMode(this.cameraMode);
     this.updateHud();
+  }
+
+  syncGradeAndWorldSelectors() {
+    const gradeSelect = document.getElementById('hud-grade-select');
+    if (gradeSelect) {
+      const activeGrades = GRADES.filter((g) => g.active);
+      if (gradeSelect.options.length !== activeGrades.length) {
+        gradeSelect.innerHTML = activeGrades
+          .map((g) => `<option value="${g.id}">${escapeHtml(g.name)}</option>`)
+          .join('');
+      }
+      gradeSelect.value = this.activeGradeId;
+    }
+
+    const worldSelect = document.getElementById('hud-world-select');
+    if (worldSelect) {
+      const worlds = getWorldsForGrade(this.activeGradeId);
+      worldSelect.innerHTML = worlds
+        .map((w) => `<option value="${w.id}">${escapeHtml(w.name)} — ${escapeHtml(w.worldTitle)}</option>`)
+        .join('');
+      worldSelect.value = this.activeWorldId;
+    }
   }
 
   handleChestInteract(entry) {
@@ -295,7 +343,7 @@ class IceicraftApp {
   }
 
   handleWorkbenchInteract() {
-    const worldDef = getWorldById(this.activeWorldId);
+    const worldDef = getWorldById(this.activeWorldId, this.activeGradeId);
     this.challenges.openWorkbench(worldDef, this.getStudentState());
   }
 
@@ -320,7 +368,7 @@ class IceicraftApp {
       return;
     }
 
-    const worldDef = getWorldById(this.activeWorldId);
+    const worldDef = getWorldById(this.activeWorldId, this.activeGradeId);
     const bp = this.engine.getBlueprintProgress();
     this.challenges.openMission(mission, worldDef, this.getStudentState(), bp);
   }
@@ -351,16 +399,20 @@ class IceicraftApp {
   }
 
   updateHud() {
-    const worldDef = getWorldById(this.activeWorldId);
+    const worldDef = getWorldById(this.activeWorldId, this.activeGradeId);
     const st = this.getStudentState();
     const solvedCount = worldDef.missions.filter((m) => st.missions?.[m.id]?.completed).length;
     const nextMission = worldDef.missions.find((m) => !st.missions?.[m.id]?.completed) || worldDef.missions[0];
     const bp = this.engine?.getBlueprintProgress() || { filled: 0, total: 0 };
+    const gradeName = this.activeGradeId === '6to' ? '6.º Grado' : '7.º Grado';
 
     const studentLabel = document.getElementById('hud-student-meta');
     if (studentLabel) {
-      studentLabel.textContent = `${this.session.alias} · ${this.session.section} · ${st.xp || 0} XP`;
+      studentLabel.textContent = `${this.session.alias} · ${this.session.section} · Explorando ${gradeName} · ${st.xp || 0} XP`;
     }
+
+    const gradeSelect = document.getElementById('hud-grade-select');
+    if (gradeSelect) gradeSelect.value = this.activeGradeId;
 
     const worldSelect = document.getElementById('hud-world-select');
     if (worldSelect) {
@@ -394,10 +446,16 @@ class IceicraftApp {
     if (this._hudWired) return;
     this._hudWired = true;
 
+    const gradeSelect = document.getElementById('hud-grade-select');
+    if (gradeSelect) {
+      gradeSelect.addEventListener('change', () => {
+        this.activeGradeId = gradeSelect.value;
+        this.loadActiveWorld();
+      });
+    }
+
     const worldSelect = document.getElementById('hud-world-select');
     if (worldSelect) {
-      worldSelect.innerHTML = WORLDS.map((w) => `<option value="${w.id}">${escapeHtml(w.name)} — ${escapeHtml(w.worldTitle)}</option>`).join('');
-      worldSelect.value = this.activeWorldId;
       worldSelect.addEventListener('change', () => {
         this.activeWorldId = worldSelect.value;
         this.loadActiveWorld();
@@ -468,7 +526,8 @@ class IceicraftApp {
   }
 
   openWorldMissionMap() {
-    const worldDef = getWorldById(this.activeWorldId);
+    const worldDef = getWorldById(this.activeWorldId, this.activeGradeId);
+    const gradeLabel = this.activeGradeId === '6to' ? '6.º Grado' : '7.º Grado';
     const st = this.getStudentState();
     const invEntries = Object.entries(st.inventory || {}).filter(([, q]) => q > 0);
 
@@ -477,7 +536,7 @@ class IceicraftApp {
       <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="map-title">
         <div class="modal-header">
           <div>
-            <div class="meta-line">${escapeHtml(worldDef.name)} · 7.º Grado</div>
+            <div class="meta-line">${escapeHtml(worldDef.name)} · ${escapeHtml(gradeLabel)}</div>
             <h2 id="map-title" class="modal-title">${escapeHtml(worldDef.worldTitle)}</h2>
           </div>
           <button type="button" class="btn btn-ghost" data-close-modal="1">Cerrar</button>

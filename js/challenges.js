@@ -235,7 +235,7 @@ export class ChallengeManager {
             <div class="mech-grid">${dialsHtml}</div>
           </div>
           <div class="challenge-section">
-            <h3 class="section-subtitle">2. Recta numérica (racionales positivos)</h3>
+            <h3 class="section-subtitle">${escapeHtml(d.numberLineTitle || '2. Recta numérica (racionales positivos)')}</h3>
             <p class="field-prompt">${escapeHtml(d.numberLine.prompt)}</p>
             <div class="numberline-box">
               <div class="numberline-ticks tabular-nums">
@@ -246,7 +246,7 @@ export class ChallengeManager {
             </div>
           </div>
           <div class="challenge-section">
-            <h3 class="section-subtitle">3. Escritura en millones</h3>
+            <h3 class="section-subtitle">${escapeHtml(d.scientificPickTitle || '3. Escritura en millones')}</h3>
             <p class="field-prompt">${escapeHtml(d.scientificPick.prompt)}</p>
             <div class="option-grid">
               ${d.scientificPick.options.map((opt, idx) => `
@@ -261,22 +261,25 @@ export class ChallengeManager {
       }
 
       case 'geometry_simela': {
+        const lenLabel = `Largo: ${d.tank?.lengthM ?? 4} m`;
+        const widLabel = d.tank?.widthLabel || `Ancho: ${d.tank?.widthM ?? 2.5} m`;
+        const hgtLabel = d.tank?.heightLabel || `${d.tank?.heightCm ?? 200} cm`;
         return `
           <div class="challenge-split">
             <div class="diagram-panel">
-              <h3 class="section-subtitle">Esquema del depósito prismático</h3>
-              <svg viewBox="0 0 320 200" class="geo-svg" aria-label="Prisma rectangular de 4 metros por 2,5 metros por 200 centímetros">
+              <h3 class="section-subtitle">${escapeHtml(d.diagramTitle || 'Esquema del depósito prismático')}</h3>
+              <svg viewBox="0 0 320 200" class="geo-svg" aria-label="Esquema geométrico tridimensional">
                 <polygon points="60,60 200,60 260,30 120,30" fill="rgba(217,119,6,0.18)" stroke="#d97706" stroke-width="2" />
                 <polygon points="60,60 200,60 200,150 60,150" fill="rgba(59,130,246,0.16)" stroke="#2563eb" stroke-width="2" />
                 <polygon points="200,60 260,30 260,120 200,150" fill="rgba(37,99,235,0.28)" stroke="#1d4ed8" stroke-width="2" />
-                <text x="130" y="172" text-anchor="middle" fill="#0f172a" font-size="13" font-family="JetBrains Mono, monospace">Largo: 4 m</text>
-                <text x="242" y="150" text-anchor="start" fill="#0f172a" font-size="12" font-family="JetBrains Mono, monospace">Ancho: 2,5 m</text>
-                <text x="48" y="110" text-anchor="end" fill="#b45309" font-size="12" font-family="JetBrains Mono, monospace">200 cm</text>
+                <text x="130" y="172" text-anchor="middle" fill="#0f172a" font-size="13" font-family="JetBrains Mono, monospace">${escapeHtml(lenLabel)}</text>
+                <text x="242" y="150" text-anchor="start" fill="#0f172a" font-size="12" font-family="JetBrains Mono, monospace">${escapeHtml(widLabel)}</text>
+                <text x="48" y="110" text-anchor="end" fill="#b45309" font-size="12" font-family="JetBrains Mono, monospace">${escapeHtml(hgtLabel)}</text>
               </svg>
               <p class="muted-note">Puente 3D en el cañón: verificado y construido.</p>
             </div>
             <div>
-              <h3 class="section-subtitle">1. Cálculos de SIMELA, área y volumen</h3>
+              <h3 class="section-subtitle">1. Cálculos de medidas, figuras y unidades</h3>
               <div class="inputs-stack">
                 ${d.questions.map((q) => `
                   <div class="input-row">
@@ -321,8 +324,8 @@ export class ChallengeManager {
         return `
           <div class="challenge-split">
             <div class="diagram-panel">
-              <h3 class="section-subtitle">Gráfico de barras · Caudal registrado</h3>
-              <svg viewBox="0 0 360 170" class="geo-svg" aria-label="Gráfico de barras de caudal">
+              <h3 class="section-subtitle">${escapeHtml(d.diagramTitle || 'Gráfico de barras · Caudal registrado')}</h3>
+              <svg viewBox="0 0 360 170" class="geo-svg" aria-label="Gráfico de barras de datos">
                 <line x1="16" y1="135" x2="348" y2="135" stroke="#94a3b8" stroke-width="1.5" />
                 ${barsSvg}
               </svg>
@@ -332,8 +335,16 @@ export class ChallengeManager {
               <div class="inputs-stack">
                 <div class="input-row">
                   <label for="stat-moda">Moda del conjunto de datos</label>
-                  <input type="number" id="stat-moda" class="text-input tabular-nums" placeholder="Valor más frecuente" />
+                  <input type="number" step="any" id="stat-moda" class="text-input tabular-nums" placeholder="Valor más frecuente" />
                 </div>
+                ${
+                  d.medianaAnswer !== undefined
+                    ? `<div class="input-row">
+                        <label for="stat-mediana">Mediana (valor central ordenado)</label>
+                        <input type="number" step="any" id="stat-mediana" class="text-input tabular-nums" placeholder="Dato central" />
+                      </div>`
+                    : ''
+                }
                 <div class="input-row">
                   <label for="stat-media">Media aritmética (promedio)</label>
                   <input type="number" step="any" id="stat-media" class="text-input tabular-nums" placeholder="Suma ÷ cantidad" />
@@ -584,11 +595,11 @@ export class ChallengeManager {
         }
         const nlVal = Number(this.root.querySelector('#numline-input')?.value);
         if (Math.abs(nlVal - d.numberLine.answer) > d.numberLine.tolerance) {
-          return { ok: false, message: 'Revisa la ubicación de 3/4 en la recta numérica (pista: divide 3 ÷ 4).' };
+          return { ok: false, message: 'Revisa la ubicación seleccionada en la recta numérica.' };
         }
         const sci = this.root.querySelector('input[name="sci-pick"]:checked')?.value;
         if (Number(sci) !== d.scientificPick.answerIndex) {
-          return { ok: false, message: 'Selecciona la escritura natural correcta para 4,5 × 10⁶.' };
+          return { ok: false, message: `Revisa la respuesta seleccionada en: "${d.scientificPick.prompt}".` };
         }
         return { ok: true };
       }
@@ -597,12 +608,12 @@ export class ChallengeManager {
         for (const q of d.questions) {
           const val = Number(this.root.querySelector(`#geo-${q.id}`)?.value);
           if (Math.abs(val - q.answer) > 0.05) {
-            return { ok: false, message: `Revisa "${q.label}". Recuerda unificar las unidades a metros antes de calcular.` };
+            return { ok: false, message: `Revisa "${q.label}". Recuerda verificar unidades y fórmulas.` };
           }
         }
         const solid = this.root.querySelector('input[name="solid-pick"]:checked')?.value;
         if (Number(solid) !== d.solidClassify.answerIndex) {
-          return { ok: false, message: 'Verifica el cuerpo tridimensional que tiene dos bases circulares paralelas.' };
+          return { ok: false, message: `Verifica la clasificación del cuerpo geométrico: "${d.solidClassify.prompt}".` };
         }
         return { ok: true };
       }
@@ -613,8 +624,14 @@ export class ChallengeManager {
         if (moda !== d.modaAnswer) {
           return { ok: false, message: 'La moda es el dato que aparece más veces en el gráfico de barras.' };
         }
+        if (d.medianaAnswer !== undefined) {
+          const mediana = Number(this.root.querySelector('#stat-mediana')?.value);
+          if (Math.abs(mediana - d.medianaAnswer) > 0.05) {
+            return { ok: false, message: 'Para calcular la mediana, ordena los datos de menor a mayor y toma el valor central.' };
+          }
+        }
         if (Math.abs(media - d.mediaAnswer) > 0.05) {
-          return { ok: false, message: 'Para la media aritmética, suma los 7 valores y divide por 7.' };
+          return { ok: false, message: `Para la media aritmética, suma los ${d.dataset.length} valores y divide por ${d.dataset.length}.` };
         }
         for (const ev of d.events) {
           const val = this.root.querySelector(`[data-stat-event="${ev.id}"]`)?.value;
