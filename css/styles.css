@@ -476,9 +476,11 @@ select:focus-visible {
 }
 
 .hud-top-actions {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 .hud-btn {
