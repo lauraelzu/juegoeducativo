@@ -16,9 +16,10 @@ const GAS_SCRIPT_PREVIEW = `// Copia completa disponible en /gas/Code.gs del rep
 // 3. Pega la URL /exec abajo y compártela con tus Chromebooks.`;
 
 export class TeacherPanel {
-  constructor(containerEl, onExit) {
+  constructor(containerEl, onExit, onOpenGuide) {
     this.container = containerEl;
     this.onExit = onExit;
+    this.onOpenGuide = onOpenGuide;
     this.activeTab = 'resumen';
     this.selectedGrade = '7mo';
     this.selectedArea = 'all';
@@ -68,7 +69,8 @@ export class TeacherPanel {
               <div class="meta-line">Panel de Control Docente · 7.º Grado · AP 2026 + PCI</div>
               <h1 class="page-title">Seguimiento Curricular y Gestión de Aula</h1>
             </div>
-            <div class="head-actions">
+            <div class="head-actions row-actions">
+              <button type="button" class="btn btn-secondary" id="btn-teacher-guide">Instructivo</button>
               <button type="button" class="btn btn-secondary" id="btn-export-csv">Descargar CSV</button>
             </div>
           </div>
@@ -329,6 +331,7 @@ export class TeacherPanel {
 
   wireEvents() {
     this.container.querySelector('#btn-teacher-back')?.addEventListener('click', () => this.onExit?.());
+    this.container.querySelector('#btn-teacher-guide')?.addEventListener('click', () => this.onOpenGuide?.());
     this.container.querySelector('#teacher-brand')?.addEventListener('click', (e) => {
       e.preventDefault();
       this.onExit?.();

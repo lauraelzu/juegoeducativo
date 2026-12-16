@@ -1077,6 +1077,11 @@ select:focus-visible {
   overflow-x: auto;
 }
 
+.guide-steps {
+  display: grid;
+  gap: 0.75rem;
+}
+
 .empty-state {
   padding: 2rem;
   text-align: center;

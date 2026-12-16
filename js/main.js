@@ -2,6 +2,7 @@ import { GRADES, WORLDS, getWorldById } from './curriculum.js';
 import { VoxelWorldEngine } from './world3d.js';
 import { ChallengeManager } from './challenges.js';
 import { TeacherPanel } from './teacher.js';
+import { UserGuideModal } from './guide.js';
 import { storage } from './storage.js';
 import { soundEngine } from './audio.js';
 
@@ -31,10 +32,15 @@ class IceicraftApp {
       onMissionSolved: (mission, meta) => this.handleMissionSolved(mission, meta),
       onHintUsed: () => {}
     });
-    this.teacherPanel = new TeacherPanel(this.teacherScreen, () => {
-      storage.logout();
-      this.showAuth();
-    });
+    this.guide = new UserGuideModal(this.modalRoot);
+    this.teacherPanel = new TeacherPanel(
+      this.teacherScreen,
+      () => {
+        storage.logout();
+        this.showAuth();
+      },
+      () => this.guide.open('teacher')
+    );
 
     this.hudCollapsed = false;
     this.muted = false;
@@ -112,6 +118,9 @@ class IceicraftApp {
             <div class="worlds-preview-list">
               ${worldsOverview}
             </div>
+            <div class="row-actions" style="margin-bottom: 1rem;">
+              <button type="button" class="btn btn-secondary" id="btn-auth-guide">Ver instructivo básico</button>
+            </div>
             <div class="grades-roadmap">
               <span class="meta-line">Escalabilidad por grado:</span>
               ${GRADES.map((g) => `
@@ -179,6 +188,10 @@ class IceicraftApp {
         this.activeWorldId = 'matematica';
         this.showGame();
       }
+    });
+
+    this.authScreen.querySelector('#btn-auth-guide')?.addEventListener('click', () => {
+      this.guide.open('student');
     });
 
     this.authScreen.querySelectorAll('[data-auth-tab]').forEach((btn) => {
@@ -393,6 +406,7 @@ class IceicraftApp {
 
     document.getElementById('btn-open-workbench')?.addEventListener('click', () => this.handleWorkbenchInteract());
     document.getElementById('btn-open-missions')?.addEventListener('click', () => this.openWorldMissionMap());
+    document.getElementById('btn-open-guide')?.addEventListener('click', () => this.guide.open('student'));
     document.getElementById('btn-logout-student')?.addEventListener('click', () => {
       storage.logout();
       this.showAuth();

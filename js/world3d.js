@@ -444,11 +444,32 @@ export class VoxelWorldEngine {
       }
     }
 
+    // Reserve landmark coordinates so trees never spawn over chests or beacons
+    const reservedCoords = new Set(['0,1', '0,4']);
+    for (const mission of worldDef.missions) {
+      if (mission.beaconPos) {
+        reservedCoords.add(`${mission.beaconPos.x},${mission.beaconPos.z}`);
+      }
+      if (mission.chestPositions) {
+        mission.chestPositions.forEach((ch) => reservedCoords.add(`${ch.x},${ch.z}`));
+      }
+    }
+
     // 2. Procedural voxel trees on safe perimeter / ridges
     for (let x = -WORLD_HALF + 2; x < WORLD_HALF - 2; x += 3) {
       for (let z = -WORLD_HALF + 2; z < WORLD_HALF - 2; z += 3) {
         if (Math.hypot(x, z) < 6) continue;
         if (worldDef.id === 'matematica' && x >= -13 && x <= -7) continue;
+        let nearLandmark = false;
+        for (let dx = -1; dx <= 1 && !nearLandmark; dx++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            if (reservedCoords.has(`${x + dx},${z + dz}`)) {
+              nearLandmark = true;
+              break;
+            }
+          }
+        }
+        if (nearLandmark) continue;
         const r = hash2D(x, z, biome.seed + 77);
         if (r > 0.72) {
           const base = heights.get(`${x},${z}`) || 2;

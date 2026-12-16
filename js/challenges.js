@@ -469,6 +469,41 @@ export class ChallengeManager {
         `;
       }
 
+      case 'multi_calc': {
+        return `
+          <div class="challenge-section">
+            <h3 class="section-subtitle">1. Cálculos y equivalencias</h3>
+            <div class="inputs-stack">
+              ${d.inputs.map((inp) => `
+                <div class="input-row">
+                  <label for="mcalc-${escapeHtml(inp.id)}">${escapeHtml(inp.label)}</label>
+                  <div class="input-unit-wrap">
+                    <input type="number" step="any" id="mcalc-${escapeHtml(inp.id)}" class="text-input tabular-nums" placeholder="0" />
+                    ${inp.unit ? `<span class="unit-tag">${escapeHtml(inp.unit)}</span>` : ''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          ${
+            d.pick
+              ? `<div class="challenge-section">
+                  <h3 class="section-subtitle">2. Verificación conceptual</h3>
+                  <p class="field-prompt">${escapeHtml(d.pick.prompt)}</p>
+                  <div class="option-grid">
+                    ${d.pick.options.map((opt, idx) => `
+                      <label class="option-card">
+                        <input type="radio" name="mcalc-pick" value="${idx}" />
+                        <span class="tabular-nums">${escapeHtml(opt)}</span>
+                      </label>
+                    `).join('')}
+                  </div>
+                </div>`
+              : ''
+          }
+        `;
+      }
+
       default:
         return '<p>Desafío listo.</p>';
     }
@@ -641,6 +676,23 @@ export class ChallengeManager {
           const val = Number(this.root.querySelector(`[data-seq-id="${st.id}"]`)?.value);
           if (val !== st.correctOrder) {
             return { ok: false, message: `Verifica la posición cronológica de "${st.text}".` };
+          }
+        }
+        return { ok: true };
+      }
+
+      case 'multi_calc': {
+        for (const inp of d.inputs) {
+          const raw = this.root.querySelector(`#mcalc-${inp.id}`)?.value;
+          const val = Number(String(raw ?? '').replace(',', '.'));
+          if (raw === '' || Number.isNaN(val) || Math.abs(val - inp.answer) > 0.05) {
+            return { ok: false, message: `Revisa el cálculo "${inp.label}". Puedes solicitar una pista sin penalización.` };
+          }
+        }
+        if (d.pick) {
+          const picked = this.root.querySelector('input[name="mcalc-pick"]:checked')?.value;
+          if (Number(picked) !== d.pick.answerIndex) {
+            return { ok: false, message: `Revisa la selección conceptual: "${d.pick.prompt}".` };
           }
         }
         return { ok: true };
