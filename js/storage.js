@@ -155,7 +155,7 @@ function createInitialStore() {
   }
 
   return {
-    gasUrl: apiFromUrl,
+    gasUrl: apiFromUrl || 'https://script.google.com/macros/s/AKfycbxvVGJAuidkcUjr3cAz_vbEHTXB56A3BNPGq5ARtB21Fflv5q8ytGPMMMc498YcVAyv/exec',
     consignasSheetId: '',
     teacherPinHash: '',
     students: structuredClone(DEFAULT_STUDENTS),
