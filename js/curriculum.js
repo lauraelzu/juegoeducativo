@@ -1,12 +1,44 @@
 /**
- * ICEICRAFT - Matriz Curricular 5.º, 6.º y 7.º Grado (AP 2026 + PCI)
- * 3 Grados activos × 5 Áreas curriculares × 10 desafíos cada una (150 desafíos totales).
+ * ICEICRAFT - Matriz Curricular 1.º a 7.º Grado (AP 2026 + PCI)
+ * 7 Grados activos (1.º a 3.º: 3 áreas = 30 desafíos c/u; 4.º a 7.º: 5 áreas = 50 desafíos c/u; 290 desafíos totales).
  */
 
+import { WORLDS_1RO } from './curriculum_1ro.js';
+import { WORLDS_2DO } from './curriculum_2do.js';
+import { WORLDS_3RO } from './curriculum_3ro.js';
+import { WORLDS_4TO } from './curriculum_4to.js';
 import { WORLDS_5TO } from './curriculum_5to.js';
 import { WORLDS_6TO } from './curriculum_6to.js';
 
 export const GRADES = [
+  {
+    id: '1ro',
+    name: '1.º Grado',
+    cycle: '1.º Ciclo · Primaria',
+    active: true,
+    note: 'Matriz completa AP 2026 + PCI activa (30 desafíos en 3 áreas)'
+  },
+  {
+    id: '2do',
+    name: '2.º Grado',
+    cycle: '1.º Ciclo · Primaria',
+    active: true,
+    note: 'Matriz completa AP 2026 + PCI activa (30 desafíos en 3 áreas)'
+  },
+  {
+    id: '3ro',
+    name: '3.º Grado',
+    cycle: '1.º Ciclo · Primaria',
+    active: true,
+    note: 'Matriz completa AP 2026 + PCI activa (30 desafíos en 3 áreas)'
+  },
+  {
+    id: '4to',
+    name: '4.º Grado',
+    cycle: '2.º Ciclo · Primaria',
+    active: true,
+    note: 'Matriz completa AP 2026 + PCI activa (50 desafíos)'
+  },
   {
     id: '5to',
     name: '5.º Grado',
@@ -27,13 +59,6 @@ export const GRADES = [
     cycle: '3.º Ciclo · Primaria',
     active: true,
     note: 'Matriz completa AP 2026 + PCI activa (50 desafíos)'
-  },
-  {
-    id: '4to',
-    name: '4.º Grado',
-    cycle: '2.º Ciclo · Primaria',
-    active: false,
-    note: 'Estructura preparada para próxima expansión'
   }
 ];
 
@@ -1702,6 +1727,10 @@ export const WORLDS = [
 export const WORLDS_7MO = WORLDS;
 
 export const WORLDS_BY_GRADE = {
+  '1ro': WORLDS_1RO,
+  '2do': WORLDS_2DO,
+  '3ro': WORLDS_3RO,
+  '4to': WORLDS_4TO,
   '5to': WORLDS_5TO,
   '6to': WORLDS_6TO,
   '7mo': WORLDS_7MO

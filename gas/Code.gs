@@ -3,8 +3,8 @@
  * Conecta el videojuego estático (GitHub Pages) con Google Sheets:
  * - Progreso de estudiantes, configuración de misiones y PIN docente.
  * - Consignas separadas del código en pestañas por Grado y Área
- *   (ej. "5to - Matemática", "6to - Lengua", "7mo - Ética") o en una
- *   planilla externa opcional indicada en DocenteConfig (CONSIGNAS_SHEET_ID).
+ *   (ej. "1ro - Lengua", "2do - Matemática", "3ro - Ambiente, Cultura y Tecnología", "7mo - Ética")
+ *   o en una planilla externa opcional indicada en DocenteConfig (CONSIGNAS_SHEET_ID).
  *
  * Pasos de despliegue:
  * 1. Crea una hoja nueva en Google Sheets (ej. "ICEICRAFT Datos y Consignas").
@@ -19,10 +19,11 @@ const SHEET_PROGRESS = 'Progreso';
 const SHEET_MISSIONS = 'MisionesConfig';
 const SHEET_TEACHER = 'DocenteConfig';
 
-const GRADE_IDS = ['5to', '6to', '7mo'];
+const GRADE_IDS = ['1ro', '2do', '3ro', '4to', '5to', '6to', '7mo'];
 const AREA_TAB_LABELS = {
   matematica: 'Matemática',
   lengua: 'Lengua',
+  ambiente: 'Ambiente, Cultura y Tecnología',
   naturales: 'Naturales',
   sociales: 'Sociales',
   etica: 'Ética'

@@ -22,7 +22,7 @@ export class TeacherPanel {
     this.onExit = onExit;
     this.onOpenGuide = onOpenGuide;
     this.activeTab = 'resumen';
-    this.selectedGrade = '5to';
+    this.selectedGrade = '1ro';
     this.rosterGradeFilter = 'all';
     this.selectedArea = 'all';
     this.consignasGrade = 'all';
@@ -81,12 +81,16 @@ export class TeacherPanel {
         <main class="teacher-main">
           <div class="teacher-head-row">
             <div>
-              <div class="meta-line">Panel de Control Docente · 5.º, 6.º y 7.º Grado · AP 2026 + PCI</div>
+              <div class="meta-line">Panel de Control Docente · 1.º a 7.º Grado · AP 2026 + PCI</div>
               <h1 class="page-title">Seguimiento Curricular y Gestión de Aula</h1>
             </div>
             <div class="head-actions row-actions">
               <div class="segmented-control" role="tablist" aria-label="Filtrar curso por grado">
                 <button type="button" class="seg-btn ${this.rosterGradeFilter === 'all' ? 'is-active' : ''}" data-roster-grade="all">Todos</button>
+                <button type="button" class="seg-btn ${this.rosterGradeFilter === '1ro' ? 'is-active' : ''}" data-roster-grade="1ro">1.º Grado</button>
+                <button type="button" class="seg-btn ${this.rosterGradeFilter === '2do' ? 'is-active' : ''}" data-roster-grade="2do">2.º Grado</button>
+                <button type="button" class="seg-btn ${this.rosterGradeFilter === '3ro' ? 'is-active' : ''}" data-roster-grade="3ro">3.º Grado</button>
+                <button type="button" class="seg-btn ${this.rosterGradeFilter === '4to' ? 'is-active' : ''}" data-roster-grade="4to">4.º Grado</button>
                 <button type="button" class="seg-btn ${this.rosterGradeFilter === '5to' ? 'is-active' : ''}" data-roster-grade="5to">5.º Grado</button>
                 <button type="button" class="seg-btn ${this.rosterGradeFilter === '6to' ? 'is-active' : ''}" data-roster-grade="6to">6.º Grado</button>
                 <button type="button" class="seg-btn ${this.rosterGradeFilter === '7mo' ? 'is-active' : ''}" data-roster-grade="7mo">7.º Grado</button>
@@ -133,23 +137,26 @@ export class TeacherPanel {
 
   renderActiveTab(students) {
     const gradeLabelFilter = this.rosterGradeFilter === 'all'
-      ? '5.º, 6.º y 7.º Grado'
+      ? '1.º a 7.º Grado'
       : getGradeLabel(this.rosterGradeFilter);
 
     if (this.activeTab === 'resumen') {
-      const refGrade = ['5to', '6to', '7mo'].includes(this.rosterGradeFilter) ? this.rosterGradeFilter : '7mo';
-      const refWorlds = getWorldsForGrade(refGrade);
+      const refGrade = ['1ro', '2do', '3ro', '4to', '5to', '6to', '7mo'].includes(this.rosterGradeFilter) ? this.rosterGradeFilter : '7mo';
+      const refWorlds = this.rosterGradeFilter === 'all'
+        ? [...getWorldsForGrade('7mo'), getWorldsForGrade('3ro').find((x) => x.id === 'ambiente')].filter(Boolean)
+        : getWorldsForGrade(refGrade);
       const areaRows = refWorlds.map((w) => {
         let totalM = 0;
         let solvedM = 0;
         students.forEach((s) => {
-          const stWorld = getWorldById(w.id, s.gradeId || '7mo');
+          const stWorld = getWorldsForGrade(s.gradeId || '7mo').find((x) => x.id === w.id);
+          if (!stWorld) return;
           totalM += stWorld.missions.length;
           solvedM += stWorld.missions.filter((m) => s.missions?.[m.id]?.completed).length;
         });
         const pct = Math.round((solvedM / Math.max(1, totalM)) * 100);
         const subText = this.rosterGradeFilter === 'all'
-          ? '10 misiones por grado'
+          ? (w.id === 'ambiente' ? '10 misiones en 1.º, 2.º y 3.º Grado' : '10 misiones por grado')
           : `${w.worldTitle} · ${w.missions.length} misiones`;
         return `
           <div class="area-progress-row">
@@ -299,14 +306,18 @@ export class TeacherPanel {
               <label>
                 <span>Grado escolar</span>
                 <select id="st-grade" class="text-input">
+                  <option value="1ro" ${this.rosterGradeFilter === '1ro' ? 'selected' : ''}>1.º Grado</option>
+                  <option value="2do" ${this.rosterGradeFilter === '2do' ? 'selected' : ''}>2.º Grado</option>
+                  <option value="3ro" ${this.rosterGradeFilter === '3ro' ? 'selected' : ''}>3.º Grado</option>
+                  <option value="4to" ${this.rosterGradeFilter === '4to' ? 'selected' : ''}>4.º Grado</option>
                   <option value="5to" ${this.rosterGradeFilter === '5to' ? 'selected' : ''}>5.º Grado</option>
                   <option value="6to" ${this.rosterGradeFilter === '6to' ? 'selected' : ''}>6.º Grado</option>
-                  <option value="7mo" ${!['5to', '6to'].includes(this.rosterGradeFilter) ? 'selected' : ''}>7.º Grado</option>
+                  <option value="7mo" ${!['1ro', '2do', '3ro', '4to', '5to', '6to'].includes(this.rosterGradeFilter) ? 'selected' : ''}>7.º Grado</option>
                 </select>
               </label>
               <label>
                 <span>Código escolar</span>
-                <input type="text" id="st-code" class="text-input" placeholder="Ej. EST-5A-03, EST-6A-03 o EST-7A-04" required />
+                <input type="text" id="st-code" class="text-input" placeholder="Ej. EST-1A-03, EST-2A-03 o EST-7A-04" required />
               </label>
               <label>
                 <span>Alias / Nombre corto</span>
@@ -314,7 +325,7 @@ export class TeacherPanel {
               </label>
               <label>
                 <span>Sección</span>
-                <input type="text" id="st-section" class="text-input" value="${this.rosterGradeFilter === '5to' ? '5.º A' : this.rosterGradeFilter === '6to' ? '6.º A' : '7.º A'}" required />
+                <input type="text" id="st-section" class="text-input" value="${this.rosterGradeFilter === '1ro' ? '1.º A' : this.rosterGradeFilter === '2do' ? '2.º A' : this.rosterGradeFilter === '3ro' ? '3.º A' : this.rosterGradeFilter === '4to' ? '4.º A' : this.rosterGradeFilter === '5to' ? '5.º A' : this.rosterGradeFilter === '6to' ? '6.º A' : '7.º A'}" required />
               </label>
               <label>
                 <span>PIN numérico (4 dígitos)</span>
@@ -389,24 +400,29 @@ export class TeacherPanel {
         <h2 class="section-title">Banco de Consignas en Google Sheets (por Grado y Área)</h2>
         <p class="lead-note">
           Separa las consignas del código fuente: el script crea automáticamente pestañas por grado y área
-          (<code>5to - Matemática</code>, <code>5to - Lengua</code>, …, <code>7mo - Ética</code>) para que puedas editar títulos, narrativas, pistas, preguntas y respuestas desde Google Sheets o desde el editor visual en <strong>Matriz Curricular</strong>.
+          (<code>1ro - Lengua</code>, <code>2do - Matemática</code>, <code>3ro - Ambiente, Cultura y Tecnología</code>, …, <code>7mo - Ética</code>) para que puedas editar títulos, narrativas, pistas, preguntas y respuestas desde Google Sheets o desde el editor visual en <strong>Matriz Curricular</strong>.
         </p>
 
         <div class="toolbar-row">
           <div class="row-actions">
             <select id="consignas-grade-select" class="text-select" aria-label="Filtrar grado para consignas">
-              <option value="all" ${this.consignasGrade === 'all' ? 'selected' : ''}>Todos los grados (5.º, 6.º y 7.º)</option>
+              <option value="all" ${this.consignasGrade === 'all' ? 'selected' : ''}>Todos los grados (1.º a 7.º)</option>
+              <option value="1ro" ${this.consignasGrade === '1ro' ? 'selected' : ''}>1.º Grado</option>
+              <option value="2do" ${this.consignasGrade === '2do' ? 'selected' : ''}>2.º Grado</option>
+              <option value="3ro" ${this.consignasGrade === '3ro' ? 'selected' : ''}>3.º Grado</option>
+              <option value="4to" ${this.consignasGrade === '4to' ? 'selected' : ''}>4.º Grado</option>
               <option value="5to" ${this.consignasGrade === '5to' ? 'selected' : ''}>5.º Grado</option>
               <option value="6to" ${this.consignasGrade === '6to' ? 'selected' : ''}>6.º Grado</option>
               <option value="7mo" ${this.consignasGrade === '7mo' ? 'selected' : ''}>7.º Grado</option>
             </select>
             <select id="consignas-area-select" class="text-select" aria-label="Filtrar área para consignas">
-              <option value="all" ${this.consignasArea === 'all' ? 'selected' : ''}>Todas las áreas (5)</option>
+              <option value="all" ${this.consignasArea === 'all' ? 'selected' : ''}>Todas las áreas</option>
               <option value="matematica" ${this.consignasArea === 'matematica' ? 'selected' : ''}>Matemática</option>
               <option value="lengua" ${this.consignasArea === 'lengua' ? 'selected' : ''}>Lengua</option>
-              <option value="naturales" ${this.consignasArea === 'naturales' ? 'selected' : ''}>Ciencias Naturales</option>
-              <option value="sociales" ${this.consignasArea === 'sociales' ? 'selected' : ''}>Ciencias Sociales</option>
-              <option value="etica" ${this.consignasArea === 'etica' ? 'selected' : ''}>Formación Ética y Ciudadana</option>
+              <option value="ambiente" ${this.consignasArea === 'ambiente' ? 'selected' : ''}>Ambiente, Cultura y Tecnología (1.º–3.º)</option>
+              <option value="naturales" ${this.consignasArea === 'naturales' ? 'selected' : ''}>Ciencias Naturales (4.º–7.º)</option>
+              <option value="sociales" ${this.consignasArea === 'sociales' ? 'selected' : ''}>Ciencias Sociales (4.º–7.º)</option>
+              <option value="etica" ${this.consignasArea === 'etica' ? 'selected' : ''}>Formación Ética y Ciudadana (4.º–7.º)</option>
             </select>
           </div>
           <div class="row-actions">
@@ -517,7 +533,7 @@ export class TeacherPanel {
     this.container.querySelector('#st-grade')?.addEventListener('change', (e) => {
       const sec = this.container.querySelector('#st-section');
       if (!sec) return;
-      const defaultSections = { '5to': '5.º A', '6to': '6.º A', '7mo': '7.º A' };
+      const defaultSections = { '1ro': '1.º A', '2do': '2.º A', '3ro': '3.º A', '4to': '4.º A', '5to': '5.º A', '6to': '6.º A', '7mo': '7.º A' };
       if (Object.values(defaultSections).includes(sec.value) && defaultSections[e.currentTarget.value]) {
         sec.value = defaultSections[e.currentTarget.value];
       }

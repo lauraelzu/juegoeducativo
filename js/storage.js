@@ -136,6 +136,126 @@ const DEFAULT_STUDENTS = [
     inventory: { papiro5: 2, tinta5: 1 },
     lastArea: 'lengua',
     lastActive: '2026-10-15T10:30:00Z'
+  },
+  {
+    code: 'EST-4A-01',
+    alias: 'Bruno F.',
+    section: '4.º A',
+    gradeId: '4to',
+    pinPlainHint: '1234',
+    xp: 150,
+    missions: {
+      mat4_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T11:00:00Z' }
+    },
+    tools: { decodificador4: true },
+    inventory: { ficha_cifra4: 2, lingote_cuarto4: 1 },
+    lastArea: 'matematica',
+    lastActive: '2026-10-15T11:00:00Z'
+  },
+  {
+    code: 'EST-4B-02',
+    alias: 'Camila N.',
+    section: '4.º B',
+    gradeId: '4to',
+    pinPlainHint: '2345',
+    xp: 150,
+    missions: {
+      len4_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T11:20:00Z' }
+    },
+    tools: { pluma4: true },
+    inventory: { pergamino4: 2, tinta4: 1 },
+    lastArea: 'lengua',
+    lastActive: '2026-10-15T11:20:00Z'
+  },
+  {
+    code: 'EST-3A-01',
+    alias: 'Mateo L.',
+    section: '3.º A',
+    gradeId: '3ro',
+    pinPlainHint: '1234',
+    xp: 150,
+    missions: {
+      mat3_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T11:40:00Z' }
+    },
+    tools: { calculadora_tablas3: true },
+    inventory: { ficha_mil3: 2, moneda_uno3: 1 },
+    lastArea: 'matematica',
+    lastActive: '2026-10-15T11:40:00Z'
+  },
+  {
+    code: 'EST-3B-02',
+    alias: 'Lucía R.',
+    section: '3.º B',
+    gradeId: '3ro',
+    pinPlainHint: '2345',
+    xp: 150,
+    missions: {
+      len3_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T11:55:00Z' }
+    },
+    tools: { pluma3: true },
+    inventory: { hoja_cuento3: 2, tintero3: 1 },
+    lastArea: 'lengua',
+    lastActive: '2026-10-15T11:55:00Z'
+  },
+  {
+    code: 'EST-2A-01',
+    alias: 'Benjamín T.',
+    section: '2.º A',
+    gradeId: '2do',
+    pinPlainHint: '1234',
+    xp: 150,
+    missions: {
+      mat2_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T12:10:00Z' }
+    },
+    tools: { tablero_mil2: true },
+    inventory: { ficha_cien2: 2, moneda_diez2: 1 },
+    lastArea: 'matematica',
+    lastActive: '2026-10-15T12:10:00Z'
+  },
+  {
+    code: 'EST-2B-02',
+    alias: 'Emma V.',
+    section: '2.º B',
+    gradeId: '2do',
+    pinPlainHint: '2345',
+    xp: 150,
+    missions: {
+      len2_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T12:20:00Z' }
+    },
+    tools: { pluma_relatos2: true },
+    inventory: { hoja_relato2: 2, tintero_azul2: 1 },
+    lastArea: 'lengua',
+    lastActive: '2026-10-15T12:20:00Z'
+  },
+  {
+    code: 'EST-1A-01',
+    alias: 'Santino M.',
+    section: '1.º A',
+    gradeId: '1ro',
+    pinPlainHint: '1234',
+    xp: 150,
+    missions: {
+      mat1_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T12:30:00Z' }
+    },
+    tools: { banda_cien1: true },
+    inventory: { ficha_conteo1: 2, dado_diez1: 1 },
+    lastArea: 'matematica',
+    lastActive: '2026-10-15T12:30:00Z'
+  },
+  {
+    code: 'EST-1B-02',
+    alias: 'Mía D.',
+    section: '1.º B',
+    gradeId: '1ro',
+    pinPlainHint: '2345',
+    xp: 150,
+    missions: {
+      len1_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T12:40:00Z' }
+    },
+    tools: { lapiz_sonidos1: true },
+    inventory: { tarjeta_letra1: 2, sello_rima1: 1 },
+    lastArea: 'lengua',
+    lastActive: '2026-10-15T12:40:00Z'
   }
 ];
 
@@ -194,7 +314,7 @@ class StorageManager {
       const fallback = createInitialStore();
       const apiFromUrl = getApiParamFromUrl();
       const mergedStudents = Array.isArray(parsed.students) ? [...parsed.students] : structuredClone(DEFAULT_STUDENTS);
-      ['5to', '6to'].forEach((gId) => {
+      ['1ro', '2do', '3ro', '4to', '5to', '6to'].forEach((gId) => {
         if (!mergedStudents.some((s) => s.gradeId === gId)) {
           DEFAULT_STUDENTS.filter((s) => s.gradeId === gId).forEach((s) => {
             if (!mergedStudents.some((m) => m.code === s.code)) {
@@ -359,8 +479,8 @@ class StorageManager {
     await this.readyPromise;
     const cleanCode = String(code).trim().toUpperCase();
     if (!cleanCode || !alias) return { ok: false, error: 'Completa el código y alias del estudiante.' };
-    const cleanGrade = ['5to', '6to', '7mo'].includes(gradeId) ? gradeId : '7mo';
-    const defaultSectionMap = { '5to': '5.º A', '6to': '6.º A', '7mo': '7.º A' };
+    const cleanGrade = ['1ro', '2do', '3ro', '4to', '5to', '6to', '7mo'].includes(gradeId) ? gradeId : '7mo';
+    const defaultSectionMap = { '1ro': '1.º A', '2do': '2.º A', '3ro': '3.º A', '4to': '4.º A', '5to': '5.º A', '6to': '6.º A', '7mo': '7.º A' };
     const defaultSection = defaultSectionMap[cleanGrade];
     const cleanSection = String(section || '').trim() || defaultSection;
     const existing = this.getStudentByCode(cleanCode);
@@ -572,7 +692,7 @@ class StorageManager {
     if (!this.getGasUrl()) {
       return { ok: false, message: 'Configura primero la URL de Google Apps Script (/exec).' };
     }
-    const grades = gradeId === 'all' ? ['5to', '6to', '7mo'] : [gradeId];
+    const grades = gradeId === 'all' ? ['1ro', '2do', '3ro', '4to', '5to', '6to', '7mo'] : [gradeId];
     const items = [];
     grades.forEach((gId) => {
       const worlds = getWorldsForGrade(gId);
@@ -612,8 +732,8 @@ class StorageManager {
     };
   }
 
-  exportConsignasCsv(gradeId = '5to', areaId = 'matematica') {
-    const grades = gradeId === 'all' ? ['5to', '6to', '7mo'] : [gradeId];
+  exportConsignasCsv(gradeId = '1ro', areaId = 'matematica') {
+    const grades = gradeId === 'all' ? ['1ro', '2do', '3ro', '4to', '5to', '6to', '7mo'] : [gradeId];
     const header = [
       'MisionID', 'Orden', 'Eje', 'AP', 'PCI', 'Titulo', 'Narrativa',
       'HerramientaRequerida', 'Pistas (separadas por |)', 'MensajeDesbloqueo',
@@ -716,8 +836,8 @@ class StorageManager {
         const local = this.getStudentByCode(rs.code);
         if (!local) {
           const secStr = String(rs.section || '');
-          const inferredGrade = rs.gradeId || (secStr.startsWith('5') ? '5to' : secStr.startsWith('6') ? '6to' : '7mo');
-          const defaultSec = inferredGrade === '5to' ? '5.º A' : inferredGrade === '6to' ? '6.º A' : '7.º A';
+          const inferredGrade = rs.gradeId || (secStr.startsWith('1') ? '1ro' : secStr.startsWith('2') ? '2do' : secStr.startsWith('3') ? '3ro' : secStr.startsWith('4') ? '4to' : secStr.startsWith('5') ? '5to' : secStr.startsWith('6') ? '6to' : '7mo');
+          const defaultSec = inferredGrade === '1ro' ? '1.º A' : inferredGrade === '2do' ? '2.º A' : inferredGrade === '3ro' ? '3.º A' : inferredGrade === '4to' ? '4.º A' : inferredGrade === '5to' ? '5.º A' : inferredGrade === '6to' ? '6.º A' : '7.º A';
           this.store.students.push({
             code: rs.code,
             alias: rs.alias,

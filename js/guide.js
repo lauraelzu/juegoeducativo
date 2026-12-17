@@ -39,7 +39,7 @@ export class UserGuideModal {
       <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="guide-title">
         <div class="modal-header">
           <div>
-            <div class="meta-line">Ayuda rápida · ICEICRAFT 5.º, 6.º y 7.º Grado</div>
+            <div class="meta-line">Ayuda rápida · ICEICRAFT 1.º a 7.º Grado</div>
             <h2 id="guide-title" class="modal-title">Instructivo básico de uso</h2>
           </div>
           <button type="button" class="btn btn-ghost" data-close-guide="1">Cerrar</button>
@@ -83,7 +83,7 @@ export class UserGuideModal {
         <div class="guide-steps">
           <div class="callout-box">
             <div class="callout-title">1. Elige tu grado e ingresa con tu código escolar</div>
-            <p class="lead-note">Selecciona <strong>5.º Grado</strong>, <strong>6.º Grado</strong> o <strong>7.º Grado</strong>, toca tu código (por ejemplo <code>EST-5A-01</code>, <code>EST-6A-01</code> o <code>EST-7A-01</code>) y tu PIN de 4 dígitos. También puedes cambiar de grado o materia desde los selectores arriba a la izquierda.</p>
+            <p class="lead-note">Selecciona tu grado (de <strong>1.º Grado</strong> a <strong>7.º Grado</strong>), toca tu código (por ejemplo <code>EST-1A-01</code>, <code>EST-2A-01</code>, <code>EST-3A-01</code>, ..., <code>EST-7A-01</code>) y tu PIN de 4 dígitos. También puedes cambiar de grado o materia desde los selectores arriba a la izquierda.</p>
           </div>
           <div class="callout-box">
             <div class="callout-title">2. Explora el mundo 3D y busca cofres</div>
@@ -155,7 +155,7 @@ export class UserGuideModal {
         </div>
         <div class="callout-box">
           <div class="callout-title">3. Consignas y progreso en Google Sheets (.gs)</div>
-          <p class="lead-note">Copia <code>/gas/Code.gs</code> en <em>Extensiones → Apps Script</em> dentro de un Google Sheet, publícalo como Aplicación Web (acceso: Cualquier usuario) y pega la URL en <strong>Google Sheets (.gs)</strong>. Desde allí puedes poblar pestañas separadas por grado y área (ej. <code>5to - Matemática</code>) para modificar consignas directo en la hoja.</p>
+          <p class="lead-note">Copia <code>/gas/Code.gs</code> en <em>Extensiones → Apps Script</em> dentro de un Google Sheet, publícalo como Aplicación Web (acceso: Cualquier usuario) y pega la URL en <strong>Google Sheets (.gs)</strong>. Desde allí puedes poblar pestañas separadas por grado y área (ej. <code>1ro - Lengua</code>, <code>3ro - Ambiente, Cultura y Tecnología</code>, <code>4to - Matemática</code>) para modificar consignas directo en la hoja.</p>
         </div>
         <div class="callout-box">
           <div class="callout-title">4. Enlace automático para Chromebooks</div>

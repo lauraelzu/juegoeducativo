@@ -24,7 +24,7 @@ class IceicraftApp {
     this.canvasMount = document.getElementById('three-mount');
 
     this.session = null;
-    this.authGradeId = '5to';
+    this.authGradeId = '1ro';
     this.activeGradeId = '7mo';
     this.activeWorldId = 'matematica';
     this.engine = null;
@@ -111,7 +111,7 @@ class IceicraftApp {
       <div class="auth-layout">
         <header class="topbar">
           <div class="brand-wordmark">ICEICRAFT</div>
-          <div class="meta-line">Matriz Curricular 5.º, 6.º y 7.º Grado · AP 2026 + PCI</div>
+          <div class="meta-line">Matriz Curricular 1.º a 7.º Grado · AP 2026 + PCI</div>
           <div class="topbar-actions">
             <button type="button" class="btn btn-primary" id="btn-quick-demo">Entrar Demo ${escapeHtml(activeGradeObj.name)}</button>
           </div>
@@ -122,7 +122,7 @@ class IceicraftApp {
             <div class="meta-line">Videojuego educativo 3D estilo vóxel · Optimizado para Chromebooks</div>
             <h1 class="hero-title">Explora mundos en bloques, fabrica herramientas y resuelve desafíos curriculares.</h1>
             <p class="hero-lead">
-              Aventura educativa alineada a la Matriz Curricular de 5.º, 6.º y 7.º grado en Matemática, Lengua, Ciencias Naturales, Ciencias Sociales y Formación Ética y Ciudadana (150 desafíos totales).
+              Aventura educativa alineada a la Matriz Curricular de 1.º a 7.º grado (Primaria completa) en Matemática, Lengua y Ciencias / Ambiente, Cultura y Tecnología (290 desafíos totales).
             </p>
             <div class="segmented-control" role="tablist" aria-label="Seleccionar grado curricular" style="margin-bottom: 1rem;">
               ${activeGrades.map((g) => `
@@ -170,7 +170,7 @@ class IceicraftApp {
                     </div>
                     <label>
                       <span>Código escolar</span>
-                      <input type="text" id="login-st-code" class="text-input mono-cell" placeholder="Ej. EST-5A-01" value="${escapeHtml(rosterStudents[0]?.code || 'EST-5A-01')}" required />
+                      <input type="text" id="login-st-code" class="text-input mono-cell" placeholder="Ej. EST-1A-01" value="${escapeHtml(rosterStudents[0]?.code || 'EST-1A-01')}" required />
                     </label>
                     <label>
                       <span>PIN de acceso (4 dígitos)</span>
@@ -182,7 +182,7 @@ class IceicraftApp {
                 `
                 : `
                   <form id="form-teacher-login" class="stack-form">
-                    <p class="lead-note">Accede al Panel de Control Docente para ver el avance de 5.º, 6.º y 7.º grado, habilitar misiones y vincular Google Sheets.</p>
+                    <p class="lead-note">Accede al Panel de Control Docente para ver el avance de 1.º a 7.º grado, habilitar misiones y vincular Google Sheets.</p>
                     <label>
                       <span>PIN de Docente</span>
                       <input type="password" id="login-tc-pin" class="text-input" placeholder="Ingresa el PIN docente" required />
@@ -303,6 +303,7 @@ class IceicraftApp {
 
   loadActiveWorld() {
     const worldDef = getWorldById(this.activeWorldId, this.activeGradeId);
+    this.activeWorldId = worldDef.id;
     const st = this.getStudentState();
     this.syncGradeAndWorldSelectors();
     this.engine.loadWorld(worldDef, st.missions || {});

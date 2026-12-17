@@ -1,14 +1,14 @@
-# Instructivo Básico de Usuario — ICEICRAFT (5.º, 6.º y 7.º Grado)
+# Instructivo Básico de Usuario — ICEICRAFT (1.º a 7.º Grado)
 
-**ICEICRAFT** es un videojuego educativo 3D estilo vóxel alineado a las Matrices Curriculares de **5.º, 6.º y 7.º grado** (AP 2026 + PCI) con **150 desafíos totales** (50 por grado, 10 por materia) distribuidos en **5 áreas**: **Matemática**, **Lengua**, **Ciencias Naturales**, **Ciencias Sociales** y **Formación Ética y Ciudadana**.
+**ICEICRAFT** es un videojuego educativo 3D estilo vóxel alineado a las Matrices Curriculares de **1.º a 7.º grado** (AP 2026 + PCI) con **290 desafíos totales**: **1.º, 2.º y 3.º grado** (30 desafíos por grado en **Lengua**, **Matemática** y **Ambiente, Cultura y Tecnología**) y **4.º a 7.º grado** (50 desafíos por grado en **Matemática**, **Lengua**, **Ciencias Naturales**, **Ciencias Sociales** y **Formación Ética y Ciudadana**).
 
 ---
 
 ## 1. Cómo jugar (Estudiantes)
 
 1. **Inicia sesión:**
-   - Selecciona tu grado (**5.º Grado**, **6.º Grado** o **7.º Grado**) y la pestaña **Estudiante**.
-   - Toca tu código escolar en la lista rápida o escríbelo manualmente (ej. `EST-5A-01`, `EST-6A-01` o `EST-7A-01`) junto con tu **PIN de 4 dígitos**.
+   - Selecciona tu grado (**1.º Grado** a **7.º Grado**) y la pestaña **Estudiante**.
+   - Toca tu código escolar en la lista rápida o escríbelo manualmente (ej. `EST-1A-01`, `EST-2A-01`, ..., `EST-7A-01`) junto con tu **PIN de 4 dígitos**.
    - No se solicitan correos electrónicos ni datos personales.
 2. **Explora el mundo 3D:**
    - Comenzarás en el mundo de **Matemática**.
@@ -49,6 +49,6 @@
 3. **Conectar Google Sheets (Progreso + Banco de Consignas por Grado y Área):**
    - Crea una hoja en Google Sheets → *Extensiones → Apps Script* y pega el archivo `gas/Code.gs`.
    - Haz clic en *Implementar → Nueva implementación → Aplicación web* (Ejecutar como: *Yo* · Acceso: *Cualquier usuario*) y copia la URL `/exec`.
-   - Pega esa URL en la pestaña **Google Sheets (.gs)** y haz clic en **Poblar pestañas en Sheets** para generar automáticamente hojas separadas por grado y área (`5to - Matemática`, `6to - Lengua`, `7mo - Ética`, etc.) o vincula una planilla externa opcional para consignas.
+   - Pega esa URL en la pestaña **Google Sheets (.gs)** y haz clic en **Poblar pestañas en Sheets** para generar automáticamente hojas separadas por grado y área (`1ro - Lengua`, `2do - Matemática`, `3ro - Ambiente, Cultura y Tecnología`, `4to - Matemática`, `7mo - Ética`, etc.) o vincula una planilla externa opcional para consignas.
    - Comparte con tus alumnos el enlace generado (`?api=...`) en Google Classroom para que sus Chromebooks sincronicen tanto el progreso como las consignas actualizadas.
    - Para alojarlo sin compilación, sube los archivos (`index.html`, `css/`, `js/`, `gas/`) a un repositorio de **GitHub Pages**.
