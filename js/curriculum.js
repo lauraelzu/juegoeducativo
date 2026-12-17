@@ -17,7 +17,7 @@ export const GRADES = [
   {
     id: '6to',
     name: '6.º Grado',
-    cycle: '2.º Ciclo · Primaria',
+    cycle: '3.º Ciclo · Primaria',
     active: true,
     note: 'Matriz completa AP 2026 + PCI activa (50 desafíos)'
   },
