@@ -1,4 +1,4 @@
-import { GRADES, getWorldsForGrade, getWorldById } from './curriculum.js';
+import { GRADES, getGradeLabel, getWorldsForGrade, getWorldById } from './curriculum.js';
 import { VoxelWorldEngine } from './world3d.js';
 import { ChallengeManager } from './challenges.js';
 import { TeacherPanel } from './teacher.js';
@@ -24,7 +24,7 @@ class IceicraftApp {
     this.canvasMount = document.getElementById('three-mount');
 
     this.session = null;
-    this.authGradeId = '6to';
+    this.authGradeId = '5to';
     this.activeGradeId = '7mo';
     this.activeWorldId = 'matematica';
     this.engine = null;
@@ -111,7 +111,7 @@ class IceicraftApp {
       <div class="auth-layout">
         <header class="topbar">
           <div class="brand-wordmark">ICEICRAFT</div>
-          <div class="meta-line">Matriz Curricular 6.º y 7.º Grado · AP 2026 + PCI</div>
+          <div class="meta-line">Matriz Curricular 5.º, 6.º y 7.º Grado · AP 2026 + PCI</div>
           <div class="topbar-actions">
             <button type="button" class="btn btn-primary" id="btn-quick-demo">Entrar Demo ${escapeHtml(activeGradeObj.name)}</button>
           </div>
@@ -122,7 +122,7 @@ class IceicraftApp {
             <div class="meta-line">Videojuego educativo 3D estilo vóxel · Optimizado para Chromebooks</div>
             <h1 class="hero-title">Explora mundos en bloques, fabrica herramientas y resuelve desafíos curriculares.</h1>
             <p class="hero-lead">
-              Aventura educativa alineada a la Matriz Curricular de 6.º y 7.º grado en Matemática, Lengua, Ciencias Naturales, Ciencias Sociales y Formación Ética y Ciudadana (100 desafíos totales).
+              Aventura educativa alineada a la Matriz Curricular de 5.º, 6.º y 7.º grado en Matemática, Lengua, Ciencias Naturales, Ciencias Sociales y Formación Ética y Ciudadana (150 desafíos totales).
             </p>
             <div class="segmented-control" role="tablist" aria-label="Seleccionar grado curricular" style="margin-bottom: 1rem;">
               ${activeGrades.map((g) => `
@@ -170,7 +170,7 @@ class IceicraftApp {
                     </div>
                     <label>
                       <span>Código escolar</span>
-                      <input type="text" id="login-st-code" class="text-input mono-cell" placeholder="Ej. EST-6A-01" value="${escapeHtml(rosterStudents[0]?.code || 'EST-6A-01')}" required />
+                      <input type="text" id="login-st-code" class="text-input mono-cell" placeholder="Ej. EST-5A-01" value="${escapeHtml(rosterStudents[0]?.code || 'EST-5A-01')}" required />
                     </label>
                     <label>
                       <span>PIN de acceso (4 dígitos)</span>
@@ -182,7 +182,7 @@ class IceicraftApp {
                 `
                 : `
                   <form id="form-teacher-login" class="stack-form">
-                    <p class="lead-note">Accede al Panel de Control Docente para ver el avance de 6.º y 7.º grado, habilitar misiones y vincular Google Sheets.</p>
+                    <p class="lead-note">Accede al Panel de Control Docente para ver el avance de 5.º, 6.º y 7.º grado, habilitar misiones y vincular Google Sheets.</p>
                     <label>
                       <span>PIN de Docente</span>
                       <input type="password" id="login-tc-pin" class="text-input" placeholder="Ingresa el PIN docente" required />
@@ -404,7 +404,7 @@ class IceicraftApp {
     const solvedCount = worldDef.missions.filter((m) => st.missions?.[m.id]?.completed).length;
     const nextMission = worldDef.missions.find((m) => !st.missions?.[m.id]?.completed) || worldDef.missions[0];
     const bp = this.engine?.getBlueprintProgress() || { filled: 0, total: 0 };
-    const gradeName = this.activeGradeId === '6to' ? '6.º Grado' : '7.º Grado';
+    const gradeName = getGradeLabel(this.activeGradeId);
 
     const studentLabel = document.getElementById('hud-student-meta');
     if (studentLabel) {
@@ -527,7 +527,7 @@ class IceicraftApp {
 
   openWorldMissionMap() {
     const worldDef = getWorldById(this.activeWorldId, this.activeGradeId);
-    const gradeLabel = this.activeGradeId === '6to' ? '6.º Grado' : '7.º Grado';
+    const gradeLabel = getGradeLabel(this.activeGradeId);
     const st = this.getStudentState();
     const invEntries = Object.entries(st.inventory || {}).filter(([, q]) => q > 0);
 

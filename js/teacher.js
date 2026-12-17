@@ -1,4 +1,5 @@
-import { GRADES, getWorldsForGrade, getWorldById, getAllMissionsFlat } from './curriculum.js';
+import { GRADES, getGradeLabel, getWorldsForGrade, getWorldById, getAllMissionsFlat, isMissionOverridden } from './curriculum.js';
+import { openConsignaEditorModal } from './consigna_editor.js';
 import { storage } from './storage.js';
 
 function escapeHtml(str) {
@@ -21,9 +22,11 @@ export class TeacherPanel {
     this.onExit = onExit;
     this.onOpenGuide = onOpenGuide;
     this.activeTab = 'resumen';
-    this.selectedGrade = '6to';
+    this.selectedGrade = '5to';
     this.rosterGradeFilter = 'all';
     this.selectedArea = 'all';
+    this.consignasGrade = 'all';
+    this.consignasArea = 'all';
     this.statusMessage = '';
   }
 
@@ -78,12 +81,13 @@ export class TeacherPanel {
         <main class="teacher-main">
           <div class="teacher-head-row">
             <div>
-              <div class="meta-line">Panel de Control Docente · 6.º y 7.º Grado · AP 2026 + PCI</div>
+              <div class="meta-line">Panel de Control Docente · 5.º, 6.º y 7.º Grado · AP 2026 + PCI</div>
               <h1 class="page-title">Seguimiento Curricular y Gestión de Aula</h1>
             </div>
             <div class="head-actions row-actions">
               <div class="segmented-control" role="tablist" aria-label="Filtrar curso por grado">
                 <button type="button" class="seg-btn ${this.rosterGradeFilter === 'all' ? 'is-active' : ''}" data-roster-grade="all">Todos</button>
+                <button type="button" class="seg-btn ${this.rosterGradeFilter === '5to' ? 'is-active' : ''}" data-roster-grade="5to">5.º Grado</button>
                 <button type="button" class="seg-btn ${this.rosterGradeFilter === '6to' ? 'is-active' : ''}" data-roster-grade="6to">6.º Grado</button>
                 <button type="button" class="seg-btn ${this.rosterGradeFilter === '7mo' ? 'is-active' : ''}" data-roster-grade="7mo">7.º Grado</button>
               </div>
@@ -129,13 +133,12 @@ export class TeacherPanel {
 
   renderActiveTab(students) {
     const gradeLabelFilter = this.rosterGradeFilter === 'all'
-      ? '6.º y 7.º Grado'
-      : this.rosterGradeFilter === '6to'
-        ? '6.º Grado'
-        : '7.º Grado';
+      ? '5.º, 6.º y 7.º Grado'
+      : getGradeLabel(this.rosterGradeFilter);
 
     if (this.activeTab === 'resumen') {
-      const refWorlds = getWorldsForGrade(this.rosterGradeFilter === '6to' ? '6to' : '7mo');
+      const refGrade = ['5to', '6to', '7mo'].includes(this.rosterGradeFilter) ? this.rosterGradeFilter : '7mo';
+      const refWorlds = getWorldsForGrade(refGrade);
       const areaRows = refWorlds.map((w) => {
         let totalM = 0;
         let solvedM = 0;
@@ -213,20 +216,29 @@ export class TeacherPanel {
                         <th>Eje / Bloque</th>
                         <th>AP / PCI</th>
                         <th>Misión en ICEICRAFT (${escapeHtml(gradeDef?.name || '')})</th>
-                        <th>Tipo de enigma</th>
+                        <th>Consigna</th>
                         <th>Estado en aula</th>
                       </tr>
                     </thead>
                     <tbody>
                       ${filteredMissions.map((m) => {
                         const enabled = storage.getMissionEnabled(m.id);
+                        const customized = isMissionOverridden(m.id);
                         return `
                           <tr>
                             <td><strong>${escapeHtml(m.areaName)}</strong></td>
                             <td>${escapeHtml(m.eje)}</td>
                             <td class="meta-cell">${escapeHtml(m.ap)} · ${escapeHtml(m.pci)}</td>
-                            <td>${escapeHtml(m.title)}</td>
-                            <td>${escapeHtml(m.challengeType.replaceAll('_', ' '))}</td>
+                            <td>
+                              <div>${escapeHtml(m.title)}</div>
+                              ${customized ? `<span class="status-label status-ok" style="margin-top:4px;display:inline-block;">Editada (${m._source === 'sheets' ? 'Sheets' : 'Local'})</span>` : ''}
+                            </td>
+                            <td>
+                              <div class="row-actions">
+                                <button type="button" class="btn btn-sm btn-secondary" data-edit-consigna="${m.id}">Editar</button>
+                                ${customized ? `<button type="button" class="btn btn-sm btn-ghost" data-reset-consigna="${m.id}" data-reset-area="${m.areaId}">Restaurar</button>` : ''}
+                              </div>
+                            </td>
                             <td>
                               <button type="button" class="btn btn-sm ${enabled ? 'btn-primary' : 'btn-secondary'}" data-toggle-mission="${m.id}">
                                 ${enabled ? 'Habilitada' : 'Bloqueada'}
@@ -287,13 +299,14 @@ export class TeacherPanel {
               <label>
                 <span>Grado escolar</span>
                 <select id="st-grade" class="text-input">
+                  <option value="5to" ${this.rosterGradeFilter === '5to' ? 'selected' : ''}>5.º Grado</option>
                   <option value="6to" ${this.rosterGradeFilter === '6to' ? 'selected' : ''}>6.º Grado</option>
-                  <option value="7mo" ${this.rosterGradeFilter !== '6to' ? 'selected' : ''}>7.º Grado</option>
+                  <option value="7mo" ${!['5to', '6to'].includes(this.rosterGradeFilter) ? 'selected' : ''}>7.º Grado</option>
                 </select>
               </label>
               <label>
                 <span>Código escolar</span>
-                <input type="text" id="st-code" class="text-input" placeholder="Ej. EST-6A-03 o EST-7A-04" required />
+                <input type="text" id="st-code" class="text-input" placeholder="Ej. EST-5A-03, EST-6A-03 o EST-7A-04" required />
               </label>
               <label>
                 <span>Alias / Nombre corto</span>
@@ -301,7 +314,7 @@ export class TeacherPanel {
               </label>
               <label>
                 <span>Sección</span>
-                <input type="text" id="st-section" class="text-input" value="${this.rosterGradeFilter === '6to' ? '6.º A' : '7.º A'}" required />
+                <input type="text" id="st-section" class="text-input" value="${this.rosterGradeFilter === '5to' ? '5.º A' : this.rosterGradeFilter === '6to' ? '6.º A' : '7.º A'}" required />
               </label>
               <label>
                 <span>PIN numérico (4 dígitos)</span>
@@ -326,6 +339,7 @@ export class TeacherPanel {
 
     // Tab: Google Sheets (.gs)
     const gasUrl = storage.getGasUrl();
+    const consignasSheetId = storage.getConsignasSheetId();
     const shareUrl = gasUrl ? `${window.location.origin}${window.location.pathname}?api=${encodeURIComponent(gasUrl)}` : '';
 
     return `
@@ -349,7 +363,7 @@ export class TeacherPanel {
             shareUrl
               ? `<div class="callout-box" style="margin-top: 16px;">
                   <div class="callout-title">Enlace directo para Chromebooks del aula</div>
-                  <p class="muted-note">Comparte este enlace por Google Classroom para que cada Chromebook quede conectada automáticamente a tu hoja:</p>
+                  <p class="muted-note">Comparte este enlace por Google Classroom para que cada Chromebook quede conectada automáticamente y cargue tus consignas desde Sheets:</p>
                   <input type="text" readonly class="text-input mono-cell" id="chromebook-share-url" value="${escapeHtml(shareUrl)}" />
                 </div>`
               : ''
@@ -369,6 +383,49 @@ export class TeacherPanel {
           </div>
           <pre class="code-preview">${escapeHtml(GAS_SCRIPT_PREVIEW)}</pre>
         </div>
+      </div>
+
+      <div class="panel-card" style="margin-top: 1.25rem;">
+        <h2 class="section-title">Banco de Consignas en Google Sheets (por Grado y Área)</h2>
+        <p class="lead-note">
+          Separa las consignas del código fuente: el script crea automáticamente pestañas por grado y área
+          (<code>5to - Matemática</code>, <code>5to - Lengua</code>, …, <code>7mo - Ética</code>) para que puedas editar títulos, narrativas, pistas, preguntas y respuestas desde Google Sheets o desde el editor visual en <strong>Matriz Curricular</strong>.
+        </p>
+
+        <div class="toolbar-row">
+          <div class="row-actions">
+            <select id="consignas-grade-select" class="text-select" aria-label="Filtrar grado para consignas">
+              <option value="all" ${this.consignasGrade === 'all' ? 'selected' : ''}>Todos los grados (5.º, 6.º y 7.º)</option>
+              <option value="5to" ${this.consignasGrade === '5to' ? 'selected' : ''}>5.º Grado</option>
+              <option value="6to" ${this.consignasGrade === '6to' ? 'selected' : ''}>6.º Grado</option>
+              <option value="7mo" ${this.consignasGrade === '7mo' ? 'selected' : ''}>7.º Grado</option>
+            </select>
+            <select id="consignas-area-select" class="text-select" aria-label="Filtrar área para consignas">
+              <option value="all" ${this.consignasArea === 'all' ? 'selected' : ''}>Todas las áreas (5)</option>
+              <option value="matematica" ${this.consignasArea === 'matematica' ? 'selected' : ''}>Matemática</option>
+              <option value="lengua" ${this.consignasArea === 'lengua' ? 'selected' : ''}>Lengua</option>
+              <option value="naturales" ${this.consignasArea === 'naturales' ? 'selected' : ''}>Ciencias Naturales</option>
+              <option value="sociales" ${this.consignasArea === 'sociales' ? 'selected' : ''}>Ciencias Sociales</option>
+              <option value="etica" ${this.consignasArea === 'etica' ? 'selected' : ''}>Formación Ética y Ciudadana</option>
+            </select>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="btn btn-primary" id="btn-seed-consignas">Poblar pestañas en Sheets</button>
+            <button type="button" class="btn btn-secondary" id="btn-pull-consignas">Traer consignas desde Sheets</button>
+            <button type="button" class="btn btn-secondary" id="btn-overwrite-consignas">Sobrescribir Sheets con la app</button>
+            <button type="button" class="btn btn-secondary" id="btn-export-consignas-csv">Descargar CSV (Grado / Área)</button>
+          </div>
+        </div>
+
+        <hr class="hairline" />
+
+        <form id="form-consignas-sheet-id" class="row-actions" style="align-items:flex-end;">
+          <label style="flex:1;min-width:260px;display:grid;gap:0.35rem;">
+            <span>ID de planilla externa exclusiva para Consignas (opcional — déjalo vacío para usar pestañas en la planilla principal)</span>
+            <input type="text" id="consignas-sheet-id-input" class="text-input mono-cell" value="${escapeHtml(consignasSheetId)}" placeholder="Ej. 1AbCDeFgHiJkLmNoPqRsTuVwXyZ..." />
+          </label>
+          <button type="submit" class="btn btn-secondary">Vincular planilla externa</button>
+        </form>
       </div>
     `;
   }
@@ -431,11 +488,39 @@ export class TeacherPanel {
       });
     });
 
+    this.container.querySelectorAll('[data-edit-consigna]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-edit-consigna');
+        const mission = getAllMissionsFlat(this.selectedGrade).find((m) => m.id === id);
+        const modalRoot = document.getElementById('modal-root');
+        if (!mission || !modalRoot) return;
+        openConsignaEditorModal(modalRoot, mission, {
+          gradeId: this.selectedGrade,
+          onSaved: (patch) => {
+            this.statusMessage = `Consigna "${patch.title}" guardada y enviada a Google Sheets.`;
+            this.render();
+          }
+        });
+      });
+    });
+
+    this.container.querySelectorAll('[data-reset-consigna]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-reset-consigna');
+        const areaId = btn.getAttribute('data-reset-area') || 'matematica';
+        storage.resetMissionOverride(id, this.selectedGrade, areaId);
+        this.statusMessage = 'Consigna restaurada al texto curricular original.';
+        this.render();
+      });
+    });
+
     this.container.querySelector('#st-grade')?.addEventListener('change', (e) => {
       const sec = this.container.querySelector('#st-section');
       if (!sec) return;
-      if (e.currentTarget.value === '6to' && sec.value === '7.º A') sec.value = '6.º A';
-      if (e.currentTarget.value === '7mo' && sec.value === '6.º A') sec.value = '7.º A';
+      const defaultSections = { '5to': '5.º A', '6to': '6.º A', '7mo': '7.º A' };
+      if (Object.values(defaultSections).includes(sec.value) && defaultSections[e.currentTarget.value]) {
+        sec.value = defaultSections[e.currentTarget.value];
+      }
     });
 
     this.container.querySelector('#form-add-student')?.addEventListener('submit', async (e) => {
@@ -480,6 +565,57 @@ export class TeacherPanel {
       this.statusMessage = 'Sincronizando datos con Google Sheets...';
       this.render();
       const res = await storage.syncNow();
+      this.statusMessage = res.message;
+      this.render();
+    });
+
+    this.container.querySelector('#consignas-grade-select')?.addEventListener('change', (e) => {
+      this.consignasGrade = e.currentTarget.value;
+    });
+
+    this.container.querySelector('#consignas-area-select')?.addEventListener('change', (e) => {
+      this.consignasArea = e.currentTarget.value;
+    });
+
+    this.container.querySelector('#btn-seed-consignas')?.addEventListener('click', async () => {
+      this.statusMessage = 'Creando pestañas por grado y área en Google Sheets...';
+      this.render();
+      const res = await storage.publishConsignasToGas(this.consignasGrade, this.consignasArea, false);
+      this.statusMessage = res.message;
+      this.render();
+    });
+
+    this.container.querySelector('#btn-overwrite-consignas')?.addEventListener('click', async () => {
+      this.statusMessage = 'Actualizando pestañas de Google Sheets...';
+      this.render();
+      const res = await storage.publishConsignasToGas(this.consignasGrade, this.consignasArea, true);
+      this.statusMessage = res.message;
+      this.render();
+    });
+
+    this.container.querySelector('#btn-pull-consignas')?.addEventListener('click', async () => {
+      this.statusMessage = 'Leyendo consignas desde Google Sheets...';
+      this.render();
+      const res = await storage.pullConsignasFromGas(this.consignasGrade, this.consignasArea);
+      this.statusMessage = res.message;
+      this.render();
+    });
+
+    this.container.querySelector('#btn-export-consignas-csv')?.addEventListener('click', () => {
+      const csv = storage.exportConsignasCsv(this.consignasGrade, this.consignasArea);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `iceicraft_consignas_${this.consignasGrade}_${this.consignasArea}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    this.container.querySelector('#form-consignas-sheet-id')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = this.container.querySelector('#consignas-sheet-id-input')?.value || '';
+      const res = await storage.setConsignasSheetIdRemote(id);
       this.statusMessage = res.message;
       this.render();
     });

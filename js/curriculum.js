@@ -1,11 +1,19 @@
 /**
- * ICEICRAFT - Matriz Curricular 6.º y 7.º Grado (AP 2026 + PCI 3.º Ciclo)
- * 2 Grados activos × 5 Áreas curriculares × 10 desafíos cada una (100 desafíos totales).
+ * ICEICRAFT - Matriz Curricular 5.º, 6.º y 7.º Grado (AP 2026 + PCI)
+ * 3 Grados activos × 5 Áreas curriculares × 10 desafíos cada una (150 desafíos totales).
  */
 
+import { WORLDS_5TO } from './curriculum_5to.js';
 import { WORLDS_6TO } from './curriculum_6to.js';
 
 export const GRADES = [
+  {
+    id: '5to',
+    name: '5.º Grado',
+    cycle: '2.º Ciclo · Primaria',
+    active: true,
+    note: 'Matriz completa AP 2026 + PCI activa (50 desafíos)'
+  },
   {
     id: '6to',
     name: '6.º Grado',
@@ -19,13 +27,6 @@ export const GRADES = [
     cycle: '3.º Ciclo · Primaria',
     active: true,
     note: 'Matriz completa AP 2026 + PCI activa (50 desafíos)'
-  },
-  {
-    id: '5to',
-    name: '5.º Grado',
-    cycle: '2.º Ciclo · Primaria',
-    active: false,
-    note: 'Estructura preparada para próxima expansión'
   },
   {
     id: '4to',
@@ -1701,12 +1702,57 @@ export const WORLDS = [
 export const WORLDS_7MO = WORLDS;
 
 export const WORLDS_BY_GRADE = {
+  '5to': WORLDS_5TO,
   '6to': WORLDS_6TO,
   '7mo': WORLDS_7MO
 };
 
+let MISSION_OVERRIDES = {};
+
+export function setMissionOverrides(overridesMap = {}) {
+  MISSION_OVERRIDES = overridesMap && typeof overridesMap === 'object' ? { ...overridesMap } : {};
+}
+
+export function getMissionOverrides() {
+  return MISSION_OVERRIDES;
+}
+
+export function isMissionOverridden(missionId) {
+  return Boolean(MISSION_OVERRIDES[missionId]);
+}
+
+function mergeMissionWithOverride(m) {
+  const ov = MISSION_OVERRIDES[m.id];
+  if (!ov) return m;
+  return {
+    ...m,
+    eje: ov.eje || m.eje,
+    ap: ov.ap || m.ap,
+    pci: ov.pci || m.pci,
+    title: ov.title || m.title,
+    narrative: ov.narrative || m.narrative,
+    requiredTool: ov.requiredTool || m.requiredTool,
+    hints: Array.isArray(ov.hints) && ov.hints.length > 0 ? ov.hints : m.hints,
+    unlockMessage: ov.unlockMessage || m.unlockMessage,
+    rewardXp: ov.rewardXp !== undefined && Number(ov.rewardXp) > 0 ? Number(ov.rewardXp) : m.rewardXp,
+    data: ov.data && typeof ov.data === 'object' ? ov.data : m.data,
+    chestPositions: Array.isArray(ov.chestPositions) && ov.chestPositions.length > 0 ? ov.chestPositions : m.chestPositions,
+    _overridden: true,
+    _source: ov.source || 'sheets'
+  };
+}
+
+export function getGradeLabel(gradeId = '7mo') {
+  return GRADES.find((g) => g.id === gradeId)?.name || '7.º Grado';
+}
+
 export function getWorldsForGrade(gradeId = '7mo') {
-  return WORLDS_BY_GRADE[gradeId] || WORLDS_7MO;
+  const base = WORLDS_BY_GRADE[gradeId] || WORLDS_7MO;
+  if (Object.keys(MISSION_OVERRIDES).length === 0) return base;
+  return base.map((w) => ({
+    ...w,
+    missions: w.missions.map(mergeMissionWithOverride)
+  }));
 }
 
 export function getWorldById(id, gradeId = '7mo') {

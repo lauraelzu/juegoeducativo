@@ -2,7 +2,7 @@
  * ICEICRAFT - Persistencia local, autenticación SHA-256 y sincronización con Google Sheets (.gs)
  */
 
-import { getAllMissionsFlat } from './curriculum.js';
+import { getAllMissionsFlat, getGradeLabel, getWorldsForGrade, setMissionOverrides } from './curriculum.js';
 
 const STORAGE_KEY = 'iceicraft_store_v1';
 const SESSION_KEY = 'iceicraft_session_v1';
@@ -106,6 +106,36 @@ const DEFAULT_STUDENTS = [
     inventory: { pergamino6: 2, tinta6: 1 },
     lastArea: 'lengua',
     lastActive: '2026-10-15T09:15:00Z'
+  },
+  {
+    code: 'EST-5A-01',
+    alias: 'Thiago S.',
+    section: '5.º A',
+    gradeId: '5to',
+    pinPlainHint: '1234',
+    xp: 150,
+    missions: {
+      mat5_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T10:00:00Z' }
+    },
+    tools: { decodificador5: true },
+    inventory: { ficha_escala5: 2, lingote_mil5: 1 },
+    lastArea: 'matematica',
+    lastActive: '2026-10-15T10:00:00Z'
+  },
+  {
+    code: 'EST-5B-02',
+    alias: 'Alma C.',
+    section: '5.º B',
+    gradeId: '5to',
+    pinPlainHint: '2345',
+    xp: 150,
+    missions: {
+      len5_m1: { completed: true, attempts: 1, hintsUsed: 0, updatedAt: '2026-10-15T10:30:00Z' }
+    },
+    tools: { pluma5: true },
+    inventory: { papiro5: 2, tinta5: 1 },
+    lastArea: 'lengua',
+    lastActive: '2026-10-15T10:30:00Z'
   }
 ];
 
@@ -126,9 +156,11 @@ function createInitialStore() {
 
   return {
     gasUrl: apiFromUrl,
+    consignasSheetId: '',
     teacherPinHash: '',
     students: structuredClone(DEFAULT_STUDENTS),
     missionConfig: missionLocks,
+    missionOverrides: {},
     pendingQueue: [],
     lastSyncAt: null
   };
@@ -137,7 +169,12 @@ function createInitialStore() {
 class StorageManager {
   constructor() {
     this.store = this.loadStore();
-    this.readyPromise = this.ensureHashes();
+    setMissionOverrides(this.store.missionOverrides || {});
+    this.readyPromise = this.ensureHashes().then(() => {
+      if (this.getGasUrl()) {
+        this.refreshConsignasFromGas();
+      }
+    });
   }
 
   loadStore() {
@@ -151,19 +188,23 @@ class StorageManager {
       const parsed = JSON.parse(raw);
       const fallback = createInitialStore();
       const mergedStudents = Array.isArray(parsed.students) ? [...parsed.students] : structuredClone(DEFAULT_STUDENTS);
-      if (!mergedStudents.some((s) => s.gradeId === '6to')) {
-        DEFAULT_STUDENTS.filter((s) => s.gradeId === '6to').forEach((s) => {
-          if (!mergedStudents.some((m) => m.code === s.code)) {
-            mergedStudents.push(structuredClone(s));
-          }
-        });
-      }
+      ['5to', '6to'].forEach((gId) => {
+        if (!mergedStudents.some((s) => s.gradeId === gId)) {
+          DEFAULT_STUDENTS.filter((s) => s.gradeId === gId).forEach((s) => {
+            if (!mergedStudents.some((m) => m.code === s.code)) {
+              mergedStudents.push(structuredClone(s));
+            }
+          });
+        }
+      });
       return {
         ...fallback,
         ...parsed,
         students: mergedStudents,
         gasUrl: fallback.gasUrl || parsed.gasUrl || '',
-        missionConfig: { ...fallback.missionConfig, ...(parsed.missionConfig || {}) }
+        consignasSheetId: parsed.consignasSheetId || '',
+        missionConfig: { ...fallback.missionConfig, ...(parsed.missionConfig || {}) },
+        missionOverrides: parsed.missionOverrides && typeof parsed.missionOverrides === 'object' ? parsed.missionOverrides : {}
       };
     } catch {
       return createInitialStore();
@@ -197,6 +238,26 @@ class StorageManager {
   setGasUrl(url) {
     this.store.gasUrl = String(url || '').trim();
     this.saveStore();
+  }
+
+  getConsignasSheetId() {
+    return (this.store.consignasSheetId || '').trim();
+  }
+
+  async setConsignasSheetIdRemote(sheetId) {
+    const clean = String(sheetId || '').trim();
+    if (!this.getGasUrl()) {
+      this.store.consignasSheetId = clean;
+      this.saveStore();
+      return { ok: true, message: 'ID guardado localmente. Conecta tu URL de Apps Script para vincular la planilla.' };
+    }
+    const res = await this.callGas('setConsignasSheetId', { sheetId: clean });
+    if (res?.ok) {
+      this.store.consignasSheetId = clean;
+      this.saveStore();
+      return { ok: true, message: clean ? 'Planilla externa de consignas vinculada correctamente.' : 'Se utilizarán pestañas por grado y área en la planilla principal.' };
+    }
+    return { ok: false, message: res?.error || 'No se pudo vincular el ID de planilla externa.' };
   }
 
   getStudents() {
@@ -271,6 +332,7 @@ class StorageManager {
     if (clean.length < 4) return false;
     this.store.teacherPinHash = await sha256Hex(`icei:docente:${clean}`);
     this.saveStore();
+    this.pushToGas('updateTeacherPin', { pinHash: this.store.teacherPinHash });
     return true;
   }
 
@@ -291,8 +353,9 @@ class StorageManager {
     await this.readyPromise;
     const cleanCode = String(code).trim().toUpperCase();
     if (!cleanCode || !alias) return { ok: false, error: 'Completa el código y alias del estudiante.' };
-    const cleanGrade = gradeId === '6to' ? '6to' : '7mo';
-    const defaultSection = cleanGrade === '6to' ? '6.º A' : '7.º A';
+    const cleanGrade = ['5to', '6to', '7mo'].includes(gradeId) ? gradeId : '7mo';
+    const defaultSectionMap = { '5to': '5.º A', '6to': '6.º A', '7mo': '7.º A' };
+    const defaultSection = defaultSectionMap[cleanGrade];
     const cleanSection = String(section || '').trim() || defaultSection;
     const existing = this.getStudentByCode(cleanCode);
     const pinStr = String(pin || '1234').trim();
@@ -387,6 +450,7 @@ class StorageManager {
       code: st.code,
       alias: st.alias,
       section: st.section,
+      gradeId: st.gradeId || '7mo',
       missionId: mission.id,
       areaId: mission.areaId,
       eje: mission.eje,
@@ -396,6 +460,187 @@ class StorageManager {
       tools: st.tools,
       missions: st.missions
     });
+  }
+
+  saveMissionOverride(gradeId, areaId, missionPatch) {
+    if (!missionPatch?.id) return;
+    this.store.missionOverrides = this.store.missionOverrides || {};
+    this.store.missionOverrides[missionPatch.id] = {
+      ...missionPatch,
+      gradeId,
+      areaId,
+      source: 'local',
+      updatedAt: new Date().toISOString()
+    };
+    setMissionOverrides(this.store.missionOverrides);
+    this.saveStore();
+    this.pushToGas('upsertConsigna', {
+      ...this.store.missionOverrides[missionPatch.id],
+      gradeId,
+      areaId
+    });
+  }
+
+  resetMissionOverride(missionId, gradeId = '7mo', areaId = 'matematica') {
+    if (!this.store.missionOverrides?.[missionId]) return;
+    delete this.store.missionOverrides[missionId];
+    setMissionOverrides(this.store.missionOverrides);
+    this.saveStore();
+    this.pushToGas('deleteConsigna', { missionId, gradeId, areaId });
+  }
+
+  applyRemoteConsignas(consignasList = []) {
+    if (!Array.isArray(consignasList) || consignasList.length === 0) return 0;
+    this.store.missionOverrides = this.store.missionOverrides || {};
+    let applied = 0;
+    consignasList.forEach((c) => {
+      if (!c?.id) return;
+      this.store.missionOverrides[c.id] = {
+        id: c.id,
+        gradeId: c.gradeId,
+        areaId: c.areaId,
+        order: c.order,
+        eje: c.eje,
+        ap: c.ap,
+        pci: c.pci,
+        title: c.title,
+        narrative: c.narrative,
+        requiredTool: c.requiredTool,
+        hints: Array.isArray(c.hints) ? c.hints : [],
+        unlockMessage: c.unlockMessage,
+        rewardXp: c.rewardXp,
+        challengeType: c.challengeType,
+        data: c.data && typeof c.data === 'object' ? c.data : undefined,
+        source: 'sheets',
+        updatedAt: c.updatedAt || new Date().toISOString()
+      };
+      applied++;
+    });
+    setMissionOverrides(this.store.missionOverrides);
+    this.saveStore();
+    return applied;
+  }
+
+  async refreshConsignasFromGas() {
+    const url = this.getGasUrl();
+    if (!url) return;
+    try {
+      const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}action=getConsignas`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.ok && Array.isArray(data.consignas)) {
+        this.applyRemoteConsignas(data.consignas);
+        if (data.consignasSheetId !== undefined) {
+          this.store.consignasSheetId = data.consignasSheetId || '';
+          this.saveStore();
+        }
+      }
+    } catch {
+      // Modo sin conexión: conservar caché local de consignas
+    }
+  }
+
+  async pullConsignasFromGas(gradeId = 'all', areaId = 'all') {
+    if (!this.getGasUrl()) {
+      return { ok: false, message: 'Configura primero la URL de Google Apps Script (/exec).' };
+    }
+    const res = await this.callGas('getConsignas', { gradeId, areaId });
+    if (!res?.ok) {
+      return { ok: false, message: res?.error || 'No se pudieron leer las consignas de Google Sheets.' };
+    }
+    if (res.consignasSheetId !== undefined) {
+      this.store.consignasSheetId = res.consignasSheetId || '';
+    }
+    const count = this.applyRemoteConsignas(res.consignas || []);
+    this.store.lastSyncAt = new Date().toISOString();
+    this.saveStore();
+    return {
+      ok: true,
+      message: count > 0
+        ? `Se sincronizaron ${count} consignas desde Google Sheets.`
+        : 'Las pestañas de Google Sheets aún no tienen filas cargadas; se mantienen las consignas base.'
+    };
+  }
+
+  async publishConsignasToGas(gradeId = 'all', areaId = 'all', overwrite = false) {
+    if (!this.getGasUrl()) {
+      return { ok: false, message: 'Configura primero la URL de Google Apps Script (/exec).' };
+    }
+    const grades = gradeId === 'all' ? ['5to', '6to', '7mo'] : [gradeId];
+    const items = [];
+    grades.forEach((gId) => {
+      const worlds = getWorldsForGrade(gId);
+      worlds.forEach((w) => {
+        if (areaId !== 'all' && w.id !== areaId) return;
+        w.missions.forEach((m) => {
+          items.push({
+            id: m.id,
+            gradeId: gId,
+            areaId: w.id,
+            order: m.order,
+            eje: m.eje,
+            ap: m.ap,
+            pci: m.pci,
+            title: m.title,
+            narrative: m.narrative,
+            requiredTool: m.requiredTool,
+            hints: m.hints || [],
+            unlockMessage: m.unlockMessage,
+            rewardXp: m.rewardXp,
+            challengeType: m.challengeType,
+            data: m.data
+          });
+        });
+      });
+    });
+
+    const res = await this.callGas('seedConsignas', { items, overwrite });
+    if (!res?.ok) {
+      return { ok: false, message: res?.error || 'Error al escribir consignas en Google Sheets.' };
+    }
+    this.store.lastSyncAt = new Date().toISOString();
+    this.saveStore();
+    return {
+      ok: true,
+      message: `Listo: ${res.written} consignas enviadas a ${res.tabs?.length || 1} pestaña(s) de "${res.spreadsheetName || 'Google Sheets'}".`
+    };
+  }
+
+  exportConsignasCsv(gradeId = '5to', areaId = 'matematica') {
+    const grades = gradeId === 'all' ? ['5to', '6to', '7mo'] : [gradeId];
+    const header = [
+      'MisionID', 'Orden', 'Eje', 'AP', 'PCI', 'Titulo', 'Narrativa',
+      'HerramientaRequerida', 'Pistas (separadas por |)', 'MensajeDesbloqueo',
+      'XP', 'TipoEnigma', 'DatosEnigmaJSON', 'Grado', 'Area'
+    ];
+    const esc = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+    const rows = [];
+    grades.forEach((gId) => {
+      const worlds = getWorldsForGrade(gId);
+      worlds.forEach((w) => {
+        if (areaId !== 'all' && w.id !== areaId) return;
+        w.missions.forEach((m) => {
+          rows.push([
+            esc(m.id),
+            m.order || 1,
+            esc(m.eje),
+            esc(m.ap),
+            esc(m.pci),
+            esc(m.title),
+            esc(m.narrative),
+            esc(m.requiredTool),
+            esc((m.hints || []).join(' | ')),
+            esc(m.unlockMessage),
+            m.rewardXp || 150,
+            esc(m.challengeType),
+            esc(JSON.stringify(m.data || {})),
+            esc(gId),
+            esc(w.id)
+          ].join(','));
+        });
+      });
+    });
+    return [header.join(','), ...rows].join('\n');
   }
 
   // Google Apps Script Web App communication (CORS-safe text/plain JSON)
@@ -464,11 +709,13 @@ class StorageManager {
       remote.students.forEach((rs) => {
         const local = this.getStudentByCode(rs.code);
         if (!local) {
-          const inferredGrade = rs.gradeId || (String(rs.section || '').startsWith('6') ? '6to' : '7mo');
+          const secStr = String(rs.section || '');
+          const inferredGrade = rs.gradeId || (secStr.startsWith('5') ? '5to' : secStr.startsWith('6') ? '6to' : '7mo');
+          const defaultSec = inferredGrade === '5to' ? '5.º A' : inferredGrade === '6to' ? '6.º A' : '7.º A';
           this.store.students.push({
             code: rs.code,
             alias: rs.alias,
-            section: rs.section || (inferredGrade === '6to' ? '6.º A' : '7.º A'),
+            section: rs.section || defaultSec,
             gradeId: inferredGrade,
             pinHash: rs.pinHash || '',
             xp: Number(rs.xp) || 0,
@@ -486,6 +733,12 @@ class StorageManager {
       });
       if (remote.missionConfig) {
         this.store.missionConfig = { ...this.store.missionConfig, ...remote.missionConfig };
+      }
+      if (Array.isArray(remote.consignas) && remote.consignas.length > 0) {
+        this.applyRemoteConsignas(remote.consignas);
+      }
+      if (remote.consignasSheetId !== undefined) {
+        this.store.consignasSheetId = remote.consignasSheetId || '';
       }
       this.store.lastSyncAt = new Date().toISOString();
       this.saveStore();
@@ -507,7 +760,7 @@ class StorageManager {
       return [
         s.code,
         `"${(s.alias || '').replaceAll('"', '""')}"`,
-        gId === '6to' ? '6.º Grado' : '7.º Grado',
+        getGradeLabel(gId),
         `"${(s.section || '').replaceAll('"', '""')}"`,
         s.xp || 0,
         doneCount,
