@@ -139,23 +139,28 @@ const DEFAULT_STUDENTS = [
   }
 ];
 
+const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxvVGJAuidkcUjr3cAz_vbEHTXB56A3BNPGq5ARtB21Fflv5q8ytGPMMMc498YcVAyv/exec';
+
+function getApiParamFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('api') || '';
+  } catch {
+    return '';
+  }
+}
+
 function createInitialStore() {
   const missionLocks = {};
   getAllMissionsFlat().forEach((m) => {
     missionLocks[m.id] = true; // true = habilitada
   });
 
-  // Leer parámetro ?api= para autoconfigurar Chromebooks desde un enlace del docente
-  let apiFromUrl = '';
-  try {
-    const params = new URLSearchParams(window.location.search);
-    apiFromUrl = params.get('api') || '';
-  } catch {
-    apiFromUrl = '';
-  }
+  // Leer parámetro ?api= para autoconfigurar Chromebooks o usar la URL por defecto del aula
+  const apiFromUrl = getApiParamFromUrl();
 
   return {
-    gasUrl: apiFromUrl || 'https://script.google.com/macros/s/AKfycbxvVGJAuidkcUjr3cAz_vbEHTXB56A3BNPGq5ARtB21Fflv5q8ytGPMMMc498YcVAyv/exec',
+    gasUrl: apiFromUrl || DEFAULT_GAS_URL,
     consignasSheetId: '',
     teacherPinHash: '',
     students: structuredClone(DEFAULT_STUDENTS),
@@ -187,6 +192,7 @@ class StorageManager {
       }
       const parsed = JSON.parse(raw);
       const fallback = createInitialStore();
+      const apiFromUrl = getApiParamFromUrl();
       const mergedStudents = Array.isArray(parsed.students) ? [...parsed.students] : structuredClone(DEFAULT_STUDENTS);
       ['5to', '6to'].forEach((gId) => {
         if (!mergedStudents.some((s) => s.gradeId === gId)) {
@@ -201,7 +207,7 @@ class StorageManager {
         ...fallback,
         ...parsed,
         students: mergedStudents,
-        gasUrl: fallback.gasUrl || parsed.gasUrl || '',
+        gasUrl: apiFromUrl || parsed.gasUrl || DEFAULT_GAS_URL,
         consignasSheetId: parsed.consignasSheetId || '',
         missionConfig: { ...fallback.missionConfig, ...(parsed.missionConfig || {}) },
         missionOverrides: parsed.missionOverrides && typeof parsed.missionOverrides === 'object' ? parsed.missionOverrides : {}
