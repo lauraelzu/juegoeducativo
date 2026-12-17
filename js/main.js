@@ -96,102 +96,147 @@ class IceicraftApp {
     const activeGradeObj = GRADES.find((g) => g.id === this.authGradeId) || GRADES[0];
     const worldsForGrade = getWorldsForGrade(this.authGradeId);
     const activeGrades = GRADES.filter((g) => g.active);
+    const totalGradeChallenges = worldsForGrade.reduce((sum, w) => sum + w.missions.length, 0);
 
     const worldsOverview = worldsForGrade.map((w) => `
-      <div class="world-preview-row">
-        <span class="world-swatch" style="background-color: ${w.accent};"></span>
-        <div>
-          <strong>${escapeHtml(w.name)}</strong>
-          <div class="meta-line">${escapeHtml(w.worldTitle)} · ${w.missions.length} desafíos</div>
+      <button type="button" class="world-strip-card" data-enter-world="${escapeHtml(w.id)}">
+        <div class="world-strip-top">
+          <span class="world-swatch" style="background-color: ${w.accent};"></span>
+          <strong class="world-strip-name">${escapeHtml(w.name)}</strong>
         </div>
-      </div>
+        <div class="world-strip-title">${escapeHtml(w.worldTitle)}</div>
+        <div class="meta-line tabular-nums">${w.missions.length} desafíos · Explorar</div>
+      </button>
     `).join('');
 
     this.authScreen.innerHTML = `
-      <div class="auth-layout">
+      <div class="auth-layout" id="auth-top">
         <header class="topbar">
-          <div class="brand-wordmark">ICEICRAFT</div>
-          <div class="meta-line">Matriz Curricular 1.º a 7.º Grado · AP 2026 + PCI</div>
+          <a href="#auth-top" class="brand-wordmark">ICEICRAFT</a>
+          <nav class="topbar-nav" aria-label="Navegación principal">
+            <button type="button" class="nav-link" data-nav-action="worlds">Mundos</button>
+            <button type="button" class="nav-link" data-nav-action="grades">Grados</button>
+            <button type="button" class="nav-link" data-nav-action="guide">Instructivo</button>
+            <button type="button" class="nav-link ${activeTab === 'teacher' ? 'is-active' : ''}" data-nav-action="teacher">Panel Docente</button>
+          </nav>
           <div class="topbar-actions">
             <button type="button" class="btn btn-primary" id="btn-quick-demo">Entrar Demo ${escapeHtml(activeGradeObj.name)}</button>
           </div>
         </header>
 
-        <main class="auth-grid">
-          <section class="auth-hero">
-            <div class="meta-line">Videojuego educativo 3D estilo vóxel · Optimizado para Chromebooks</div>
-            <h1 class="hero-title">Explora mundos en bloques, fabrica herramientas y resuelve desafíos curriculares.</h1>
-            <p class="hero-lead">
-              Aventura educativa alineada a la Matriz Curricular de 1.º a 7.º grado (Primaria completa) en Matemática, Lengua y Ciencias / Ambiente, Cultura y Tecnología (290 desafíos totales).
-            </p>
-            <div class="segmented-control" role="tablist" aria-label="Seleccionar grado curricular" style="margin-bottom: 1rem;">
-              ${activeGrades.map((g) => `
-                <button type="button" class="seg-btn ${this.authGradeId === g.id ? 'is-active' : ''}" data-auth-grade="${g.id}">
-                  ${escapeHtml(g.name)} (${escapeHtml(g.cycle)})
-                </button>
-              `).join('')}
-            </div>
-            <div class="worlds-preview-list">
-              ${worldsOverview}
-            </div>
-            <div class="row-actions" style="margin-bottom: 1rem;">
-              <button type="button" class="btn btn-secondary" id="btn-auth-guide">Ver instructivo básico</button>
-            </div>
-            <div class="grades-roadmap">
-              <span class="meta-line">Escalabilidad por grado:</span>
-              ${GRADES.map((g) => `
-                <span class="${g.active ? 'grade-active' : 'grade-muted'}">${escapeHtml(g.name)}${g.active ? ' (Activo)' : ''}</span>
-              `).join(' <span aria-hidden="true">·</span> ')}
-            </div>
-          </section>
-
-          <section class="auth-card" aria-label="Inicio de sesión">
-            <div class="segmented-control full-width" role="tablist">
-              <button type="button" class="seg-btn ${activeTab === 'student' ? 'is-active' : ''}" data-auth-tab="student">Estudiante</button>
-              <button type="button" class="seg-btn ${activeTab === 'teacher' ? 'is-active' : ''}" data-auth-tab="teacher">Docente</button>
+        <main class="auth-widescreen">
+          <section class="hero-split-16x9" aria-label="Presentación e ingreso">
+            <div class="hero-stage-16x9">
+              <div class="hero-stage-fallback" aria-hidden="true"></div>
+              <img
+                src="./src/assets/images/hero_voxel_oasis_1797520938071.jpg"
+                alt="Paisaje vóxel en bloques con puente de madera, canal de agua y baliza iluminada de ICEICRAFT"
+                class="hero-stage-img"
+                referrerpolicy="no-referrer"
+                onerror="this.style.display='none'"
+              />
+              <div class="hero-stage-scrim" aria-hidden="true"></div>
+              <div class="hero-stage-content">
+                <div class="hero-kicker">Videojuego educativo 3D · Primaria 1.º a 7.º grado · Chromebooks</div>
+                <h1 class="hero-title">Explora mundos en bloques y resuelve desafíos curriculares.</h1>
+                <p class="hero-lead">
+                  Aventura alineada a los Aprendizajes Prioritarios 2026 y PCI institucional en Matemática, Lengua y Ciencias, con pistas graduadas y sin penalización.
+                </p>
+                <div class="hero-stage-actions">
+                  <button type="button" class="btn btn-hero-light" id="btn-auth-guide">Ver instructivo básico</button>
+                  <div class="hero-stats-inline tabular-nums">
+                    <span>7 grados activos</span>
+                    <span aria-hidden="true">·</span>
+                    <span>29 mundos</span>
+                    <span aria-hidden="true">·</span>
+                    <span>290 desafíos</span>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            ${errorMsg ? `<div class="feedback-warn" role="alert">${escapeHtml(errorMsg)}</div>` : ''}
+            <section class="auth-card" aria-label="Inicio de sesión">
+              <div class="segmented-control full-width" role="tablist">
+                <button type="button" class="seg-btn ${activeTab === 'student' ? 'is-active' : ''}" data-auth-tab="student">Estudiante</button>
+                <button type="button" class="seg-btn ${activeTab === 'teacher' ? 'is-active' : ''}" data-auth-tab="teacher">Docente</button>
+              </div>
 
-            ${
-              activeTab === 'student'
-                ? `
-                  <form id="form-student-login" class="stack-form">
-                    <div class="quick-roster">
-                      <div class="meta-line">Acceso rápido de ${escapeHtml(activeGradeObj.name)} (toca tu código):</div>
-                      <div class="roster-grid">
-                        ${rosterStudents.slice(0, 6).map((s) => `
-                          <button type="button" class="roster-btn" data-pick-student="${escapeHtml(s.code)}" data-pick-pin="${escapeHtml(s.pinPlainHint || '1234')}">
-                            <strong>${escapeHtml(s.alias)}</strong>
-                            <span class="mono-cell tabular-nums">${escapeHtml(s.code)} · ${escapeHtml(s.section)}</span>
+              ${errorMsg ? `<div class="feedback-warn" role="alert">${escapeHtml(errorMsg)}</div>` : ''}
+
+              ${
+                activeTab === 'student'
+                  ? `
+                    <form id="form-student-login" class="stack-form">
+                      <div class="grade-quick-strip" role="group" aria-label="Filtrar acceso rápido por grado">
+                        ${activeGrades.map((g) => `
+                          <button type="button" class="grade-mini-btn ${this.authGradeId === g.id ? 'is-active' : ''}" data-auth-grade="${g.id}" aria-label="${escapeHtml(g.name)}">
+                            ${escapeHtml(g.name.replace(' Grado', ''))}
                           </button>
                         `).join('')}
                       </div>
-                    </div>
-                    <label>
-                      <span>Código escolar</span>
-                      <input type="text" id="login-st-code" class="text-input mono-cell" placeholder="Ej. EST-1A-01" value="${escapeHtml(rosterStudents[0]?.code || 'EST-1A-01')}" required />
-                    </label>
-                    <label>
-                      <span>PIN de acceso (4 dígitos)</span>
-                      <input type="password" id="login-st-pin" class="text-input tabular-nums" placeholder="1234" value="${escapeHtml(rosterStudents[0]?.pinPlainHint || '1234')}" required />
-                    </label>
-                    <button type="submit" class="btn btn-primary btn-lg">Ingresar a la aventura 3D</button>
-                    <p class="muted-note">Protección de datos: no solicitamos correo, teléfono ni datos personales sensibles.</p>
-                  </form>
-                `
-                : `
-                  <form id="form-teacher-login" class="stack-form">
-                    <p class="lead-note">Accede al Panel de Control Docente para ver el avance de 1.º a 7.º grado, habilitar misiones y vincular Google Sheets.</p>
-                    <label>
-                      <span>PIN de Docente</span>
-                      <input type="password" id="login-tc-pin" class="text-input" placeholder="Ingresa el PIN docente" required />
-                    </label>
-                    <button type="submit" class="btn btn-primary btn-lg">Abrir Panel Docente</button>
-                    <p class="muted-note">PIN inicial de demostración: <code class="tabular-nums">2026</code> (puedes cambiarlo dentro del panel).</p>
-                  </form>
-                `
-            }
+
+                      <div class="quick-roster">
+                        <div class="meta-line">Acceso rápido · ${escapeHtml(activeGradeObj.name)} (${escapeHtml(activeGradeObj.cycle)}):</div>
+                        <div class="roster-grid">
+                          ${rosterStudents.slice(0, 4).map((s) => `
+                            <button type="button" class="roster-btn" data-pick-student="${escapeHtml(s.code)}" data-pick-pin="${escapeHtml(s.pinPlainHint || '1234')}">
+                              <strong>${escapeHtml(s.alias)}</strong>
+                              <span class="mono-cell tabular-nums">${escapeHtml(s.code)} · ${escapeHtml(s.section)}</span>
+                            </button>
+                          `).join('')}
+                        </div>
+                      </div>
+
+                      <div class="login-pair-row">
+                        <label>
+                          <span>Código escolar</span>
+                          <input type="text" id="login-st-code" class="text-input mono-cell" placeholder="Ej. EST-1A-01" value="${escapeHtml(rosterStudents[0]?.code || 'EST-1A-01')}" required />
+                        </label>
+                        <label>
+                          <span>PIN (4 dígitos)</span>
+                          <input type="password" id="login-st-pin" class="text-input tabular-nums" placeholder="1234" value="${escapeHtml(rosterStudents[0]?.pinPlainHint || '1234')}" required />
+                        </label>
+                      </div>
+
+                      <button type="submit" class="btn btn-primary btn-lg">Ingresar a la aventura 3D</button>
+                      <p class="muted-note">Protección de datos: sin correo, teléfono ni datos personales sensibles.</p>
+                    </form>
+                  `
+                  : `
+                    <form id="form-teacher-login" class="stack-form">
+                      <p class="lead-note">Accede al Panel de Control Docente para ver el avance de 1.º a 7.º grado, habilitar misiones y vincular Google Sheets.</p>
+                      <label>
+                        <span>PIN de Docente</span>
+                        <input type="password" id="login-tc-pin" class="text-input" placeholder="Ingresa el PIN docente" required />
+                      </label>
+                      <button type="submit" class="btn btn-primary btn-lg">Abrir Panel Docente</button>
+                      <p class="muted-note">PIN inicial de demostración: <code class="tabular-nums">2026</code> (puedes cambiarlo dentro del panel).</p>
+                    </form>
+                  `
+              }
+            </section>
+          </section>
+
+          <section id="curriculum-strip" class="curriculum-strip" aria-label="Explorador curricular por grado">
+            <div class="curriculum-strip-head">
+              <div>
+                <h2 class="section-subtitle" style="margin: 0;">Mundos curriculares disponibles</h2>
+                <div class="meta-line tabular-nums">
+                  ${escapeHtml(activeGradeObj.name)} · ${escapeHtml(activeGradeObj.cycle)} · ${worldsForGrade.length} áreas · ${totalGradeChallenges} desafíos
+                </div>
+              </div>
+              <div class="segmented-control grade-strip-tabs" role="tablist" aria-label="Seleccionar grado curricular">
+                ${activeGrades.map((g) => `
+                  <button type="button" class="seg-btn ${this.authGradeId === g.id ? 'is-active' : ''}" data-auth-grade="${g.id}">
+                    ${escapeHtml(g.name)}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="worlds-strip-grid">
+              ${worldsOverview}
+            </div>
           </section>
         </main>
       </div>
@@ -205,6 +250,33 @@ class IceicraftApp {
         this.activeWorldId = 'matematica';
         this.showGame();
       }
+    });
+
+    this.authScreen.querySelectorAll('[data-enter-world]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const targetWorld = btn.getAttribute('data-enter-world') || 'matematica';
+        const res = await storage.loginDemoStudent(this.authGradeId);
+        if (res.ok) {
+          this.session = res.session;
+          this.activeGradeId = res.student.gradeId || this.authGradeId;
+          this.activeWorldId = targetWorld;
+          this.showGame();
+        }
+      });
+    });
+
+    this.authScreen.querySelectorAll('[data-nav-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const action = btn.getAttribute('data-nav-action');
+        if (action === 'worlds' || action === 'grades') {
+          this.authScreen.querySelector('#curriculum-strip')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } else if (action === 'guide') {
+          this.guide.open('student');
+        } else if (action === 'teacher') {
+          this.renderAuth('teacher');
+          setTimeout(() => this.authScreen.querySelector('#login-tc-pin')?.focus(), 0);
+        }
+      });
     });
 
     this.authScreen.querySelector('#btn-auth-guide')?.addEventListener('click', () => {
