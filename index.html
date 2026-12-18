@@ -43,14 +43,38 @@
       <div id="three-mount" aria-label="Mundo educativo 3D ICEICRAFT"></div>
 
       <div class="hud-top-bar">
-        <div class="hud-card hud-left-cluster">
-          <div class="hud-brand-row">
-            <span class="hud-brand">ICEICRAFT</span>
-            <select id="hud-grade-select" class="hud-world-select" aria-label="Cambiar grado"></select>
-            <select id="hud-world-select" class="hud-world-select" aria-label="Cambiar mundo curricular"></select>
+        <div class="hud-left-wrap">
+          <div class="hud-card hud-left-cluster" id="hud-left-cluster">
+            <div class="hud-left-head">
+              <span class="hud-brand">ICEICRAFT</span>
+              <button
+                type="button"
+                class="hud-collapse-btn"
+                id="btn-hide-top-left"
+                aria-expanded="true"
+                aria-controls="hud-left-cluster"
+                title="Ocultar barra superior izquierda"
+              >
+                Ocultar
+              </button>
+            </div>
+            <div class="hud-brand-row">
+              <select id="hud-grade-select" class="hud-world-select" aria-label="Cambiar grado"></select>
+              <select id="hud-world-select" class="hud-world-select" aria-label="Cambiar mundo curricular"></select>
+            </div>
+            <div id="hud-student-meta" class="meta-line" style="color: #cbd5e1;"></div>
+            <div id="hud-mission-summary"></div>
           </div>
-          <div id="hud-student-meta" class="meta-line" style="color: #cbd5e1;"></div>
-          <div id="hud-mission-summary"></div>
+
+          <button
+            type="button"
+            class="hud-btn hidden"
+            id="btn-show-top-left"
+            aria-expanded="false"
+            aria-controls="hud-left-cluster"
+          >
+            Mostrar panel
+          </button>
         </div>
 
         <div class="hud-top-actions">

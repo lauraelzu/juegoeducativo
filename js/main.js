@@ -45,6 +45,7 @@ class IceicraftApp {
     );
 
     this.hudCollapsed = false;
+    this.topLeftHidden = false;
     this.muted = false;
     this.cameraMode = 'third';
     this.actionMode = 'interact';
@@ -370,6 +371,7 @@ class IceicraftApp {
     }
 
     this.wireGameHud();
+    this.applyTopLeftVisibility();
     this.loadActiveWorld();
   }
 
@@ -579,6 +581,8 @@ class IceicraftApp {
     });
 
     document.getElementById('btn-collapse-dock')?.addEventListener('click', () => this.toggleDock());
+    document.getElementById('btn-hide-top-left')?.addEventListener('click', () => this.toggleTopLeftHud(true));
+    document.getElementById('btn-show-top-left')?.addEventListener('click', () => this.toggleTopLeftHud(false));
 
     window.addEventListener('keydown', (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
@@ -588,6 +592,21 @@ class IceicraftApp {
       if (e.code === 'Digit2') document.querySelector('[data-action-mode="mine"]')?.click();
       if (e.code === 'Digit3') document.querySelector('[data-action-mode="build"]')?.click();
     });
+  }
+
+  toggleTopLeftHud(forceState) {
+    this.topLeftHidden = typeof forceState === 'boolean' ? forceState : !this.topLeftHidden;
+    this.applyTopLeftVisibility();
+  }
+
+  applyTopLeftVisibility() {
+    const panel = document.getElementById('hud-left-cluster');
+    const hideBtn = document.getElementById('btn-hide-top-left');
+    const showBtn = document.getElementById('btn-show-top-left');
+    panel?.classList.toggle('hidden', this.topLeftHidden);
+    showBtn?.classList.toggle('hidden', !this.topLeftHidden);
+    hideBtn?.setAttribute('aria-expanded', String(!this.topLeftHidden));
+    showBtn?.setAttribute('aria-expanded', String(!this.topLeftHidden));
   }
 
   toggleDock() {

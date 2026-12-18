@@ -1,4 +1,5 @@
-import { GRADES, getGradeLabel, getWorldsForGrade, getWorldById, getAllMissionsFlat, isMissionOverridden } from './curriculum.js';
+import { getActivityTypeLabel } from './activity_types.js';
+import { GRADES, getGradeLabel, getWorldsForGrade, getAllMissionsFlat, isMissionOverridden, isCustomMission } from './curriculum.js';
 import { openConsignaEditorModal } from './consigna_editor.js';
 import { storage } from './storage.js';
 
@@ -27,6 +28,7 @@ export class TeacherPanel {
     this.selectedArea = 'all';
     this.consignasGrade = 'all';
     this.consignasArea = 'all';
+    this.armedDeleteId = null;
     this.statusMessage = '';
   }
 
@@ -189,6 +191,8 @@ export class TeacherPanel {
         ? gradeMissions
         : gradeMissions.filter((m) => m.areaId === this.selectedArea);
 
+      const deletedIds = storage.getDeletedMissionIds();
+
       return `
         <div class="panel-card">
           <div class="toolbar-row">
@@ -199,13 +203,16 @@ export class TeacherPanel {
                 </button>
               `).join('')}
             </div>
-            <div class="segmented-control" role="tablist" aria-label="Área curricular">
-              <button type="button" class="seg-btn ${this.selectedArea === 'all' ? 'is-active' : ''}" data-area-filter="all">Todas</button>
-              ${gradeWorlds.map((w) => `
-                <button type="button" class="seg-btn ${this.selectedArea === w.id ? 'is-active' : ''}" data-area-filter="${w.id}">
-                  ${escapeHtml(w.name)}
-                </button>
-              `).join('')}
+            <div class="row-actions">
+              <div class="segmented-control" role="tablist" aria-label="Área curricular">
+                <button type="button" class="seg-btn ${this.selectedArea === 'all' ? 'is-active' : ''}" data-area-filter="all">Todas</button>
+                ${gradeWorlds.map((w) => `
+                  <button type="button" class="seg-btn ${this.selectedArea === w.id ? 'is-active' : ''}" data-area-filter="${w.id}">
+                    ${escapeHtml(w.name)}
+                  </button>
+                `).join('')}
+              </div>
+              <button type="button" class="btn btn-primary" id="btn-add-consigna">+ Nueva consigna</button>
             </div>
           </div>
 
@@ -231,6 +238,8 @@ export class TeacherPanel {
                       ${filteredMissions.map((m) => {
                         const enabled = storage.getMissionEnabled(m.id);
                         const customized = isMissionOverridden(m.id);
+                        const isCustom = Boolean(m._custom || isCustomMission(m.id));
+                        const isArmed = this.armedDeleteId === m.id;
                         return `
                           <tr>
                             <td><strong>${escapeHtml(m.areaName)}</strong></td>
@@ -238,16 +247,26 @@ export class TeacherPanel {
                             <td class="meta-cell">${escapeHtml(m.ap)} · ${escapeHtml(m.pci)}</td>
                             <td>
                               <div>${escapeHtml(m.title)}</div>
-                              ${customized ? `<span class="status-label status-ok" style="margin-top:4px;display:inline-block;">Editada (${m._source === 'sheets' ? 'Sheets' : 'Local'})</span>` : ''}
-                            </td>
-                            <td>
-                              <div class="row-actions">
-                                <button type="button" class="btn btn-sm btn-secondary" data-edit-consigna="${m.id}">Editar</button>
-                                ${customized ? `<button type="button" class="btn btn-sm btn-ghost" data-reset-consigna="${m.id}" data-reset-area="${m.areaId}">Restaurar</button>` : ''}
+                              <div class="meta-line" style="margin-top:3px;">
+                                ${escapeHtml(getActivityTypeLabel(m.challengeType))}
+                                ${isCustom ? ` · <span class="status-label status-ok">Personalizada</span>` : (customized ? ` · <span class="status-label status-ok">Editada (${m._source === 'sheets' ? 'Sheets' : 'Local'})</span>` : '')}
                               </div>
                             </td>
                             <td>
-                              <button type="button" class="btn btn-sm ${enabled ? 'btn-primary' : 'btn-secondary'}" data-toggle-mission="${m.id}">
+                              <div class="row-actions">
+                                <button type="button" class="btn btn-sm btn-secondary" data-edit-consigna="${escapeHtml(m.id)}">Editar</button>
+                                ${!isCustom && customized ? `<button type="button" class="btn btn-sm btn-ghost" data-reset-consigna="${escapeHtml(m.id)}" data-reset-area="${escapeHtml(m.areaId)}">Restaurar</button>` : ''}
+                                <button
+                                  type="button"
+                                  class="btn btn-sm btn-danger-outline ${isArmed ? 'is-armed' : ''}"
+                                  data-delete-consigna="${escapeHtml(m.id)}"
+                                  data-delete-area="${escapeHtml(m.areaId)}"
+                                  data-delete-title="${escapeHtml(m.title)}"
+                                >${isArmed ? 'Confirmar' : 'Eliminar'}</button>
+                              </div>
+                            </td>
+                            <td>
+                              <button type="button" class="btn btn-sm ${enabled ? 'btn-primary' : 'btn-secondary'}" data-toggle-mission="${escapeHtml(m.id)}">
                                 ${enabled ? 'Habilitada' : 'Bloqueada'}
                               </button>
                             </td>
@@ -257,6 +276,15 @@ export class TeacherPanel {
                     </tbody>
                   </table>
                 </div>`
+          }
+
+          ${
+            deletedIds.length > 0
+              ? `<div class="callout-box" style="margin-top:1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+                  <span class="muted-note">Hay <strong class="tabular-nums">${deletedIds.length}</strong> consigna(s) curricular(es) base eliminada(s) u oculta(s).</span>
+                  <button type="button" class="btn btn-sm btn-secondary" id="btn-restore-deleted">Restaurar consignas base</button>
+                </div>`
+              : ''
           }
         </div>
       `;
@@ -504,26 +532,75 @@ export class TeacherPanel {
       });
     });
 
+    this.container.querySelector('#btn-add-consigna')?.addEventListener('click', () => {
+      const modalRoot = document.getElementById('modal-root');
+      if (!modalRoot) return;
+      const defaultArea = this.selectedArea === 'all' ? 'matematica' : this.selectedArea;
+      this.armedDeleteId = null;
+      openConsignaEditorModal(modalRoot, null, {
+        mode: 'create',
+        gradeId: this.selectedGrade,
+        areaId: defaultArea,
+        onSaved: (created, meta) => {
+          if (meta?.gradeId) this.selectedGrade = meta.gradeId;
+          this.statusMessage = `Nueva consigna "${created.title}" creada y sincronizada.`;
+          this.render();
+        }
+      });
+    });
+
     this.container.querySelectorAll('[data-edit-consigna]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-edit-consigna');
         const mission = getAllMissionsFlat(this.selectedGrade).find((m) => m.id === id);
         const modalRoot = document.getElementById('modal-root');
         if (!mission || !modalRoot) return;
+        this.armedDeleteId = null;
         openConsignaEditorModal(modalRoot, mission, {
+          mode: 'edit',
           gradeId: this.selectedGrade,
           onSaved: (patch) => {
             this.statusMessage = `Consigna "${patch.title}" guardada y enviada a Google Sheets.`;
+            this.render();
+          },
+          onDeleted: (deletedMission) => {
+            storage.deleteConsigna(deletedMission.id, this.selectedGrade, deletedMission.areaId);
+            this.statusMessage = `Consigna "${deletedMission.title}" eliminada.`;
             this.render();
           }
         });
       });
     });
 
+    this.container.querySelectorAll('[data-delete-consigna]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-delete-consigna');
+        const areaId = btn.getAttribute('data-delete-area') || 'matematica';
+        const title = btn.getAttribute('data-delete-title') || id;
+        if (this.armedDeleteId !== id) {
+          this.armedDeleteId = id;
+          this.render();
+          return;
+        }
+        this.armedDeleteId = null;
+        storage.deleteConsigna(id, this.selectedGrade, areaId);
+        this.statusMessage = `Consigna "${title}" eliminada.`;
+        this.render();
+      });
+    });
+
+    this.container.querySelector('#btn-restore-deleted')?.addEventListener('click', () => {
+      this.armedDeleteId = null;
+      storage.restoreAllDeletedConsignas();
+      this.statusMessage = 'Se restauraron todas las consignas base.';
+      this.render();
+    });
+
     this.container.querySelectorAll('[data-reset-consigna]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-reset-consigna');
         const areaId = btn.getAttribute('data-reset-area') || 'matematica';
+        this.armedDeleteId = null;
         storage.resetMissionOverride(id, this.selectedGrade, areaId);
         this.statusMessage = 'Consigna restaurada al texto curricular original.';
         this.render();

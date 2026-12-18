@@ -1737,6 +1737,8 @@ export const WORLDS_BY_GRADE = {
 };
 
 let MISSION_OVERRIDES = {};
+let CUSTOM_MISSIONS = {};
+let DELETED_MISSIONS = new Set();
 
 export function setMissionOverrides(overridesMap = {}) {
   MISSION_OVERRIDES = overridesMap && typeof overridesMap === 'object' ? { ...overridesMap } : {};
@@ -1750,21 +1752,87 @@ export function isMissionOverridden(missionId) {
   return Boolean(MISSION_OVERRIDES[missionId]);
 }
 
+export function setCustomMissions(customMap = {}) {
+  CUSTOM_MISSIONS = customMap && typeof customMap === 'object' ? { ...customMap } : {};
+}
+
+export function getCustomMissions() {
+  return CUSTOM_MISSIONS;
+}
+
+export function isCustomMission(missionId) {
+  return Boolean(CUSTOM_MISSIONS[missionId]);
+}
+
+export function setDeletedMissions(deletedIds = []) {
+  DELETED_MISSIONS = new Set(Array.isArray(deletedIds) ? deletedIds.filter(Boolean) : []);
+}
+
+export function getDeletedMissions() {
+  return Array.from(DELETED_MISSIONS);
+}
+
+export function isBaseMissionId(missionId, gradeId = null) {
+  const grades = gradeId ? [gradeId] : Object.keys(WORLDS_BY_GRADE);
+  for (const gId of grades) {
+    const worlds = WORLDS_BY_GRADE[gId] || [];
+    for (const w of worlds) {
+      if (w.missions.some((m) => m.id === missionId)) return true;
+    }
+  }
+  return false;
+}
+
+function pickBeaconPos(existingMissions = [], areaId = 'matematica') {
+  const taken = [
+    { x: 0, z: 1 },
+    { x: 0, z: 4 }
+  ];
+  existingMissions.forEach((m) => {
+    if (m.beaconPos) taken.push(m.beaconPos);
+    if (Array.isArray(m.chestPositions)) {
+      m.chestPositions.forEach((ch) => taken.push(ch));
+    }
+  });
+
+  const isFree = (x, z, minSep) => {
+    if (areaId === 'matematica' && x >= -13 && x <= -7 && z >= -3 && z <= 7) return false;
+    return taken.every((pt) => Math.hypot(pt.x - x, pt.z - z) >= minSep);
+  };
+
+  for (const minSep of [3.2, 2.2, 1.4]) {
+    for (let radius = 5; radius <= 14; radius += 2) {
+      for (let x = -radius; x <= radius; x += 2) {
+        for (let z = -radius; z <= radius; z += 2) {
+          if (Math.abs(x) !== radius && Math.abs(z) !== radius) continue;
+          if (isFree(x, z, minSep)) {
+            return { x, z };
+          }
+        }
+      }
+    }
+  }
+  return { x: 9, z: 9 };
+}
+
 function mergeMissionWithOverride(m) {
   const ov = MISSION_OVERRIDES[m.id];
   if (!ov) return m;
   return {
     ...m,
+    order: ov.order !== undefined && Number(ov.order) > 0 ? Number(ov.order) : m.order,
     eje: ov.eje || m.eje,
-    ap: ov.ap || m.ap,
-    pci: ov.pci || m.pci,
+    ap: ov.ap !== undefined ? ov.ap : m.ap,
+    pci: ov.pci !== undefined ? ov.pci : m.pci,
     title: ov.title || m.title,
     narrative: ov.narrative || m.narrative,
-    requiredTool: ov.requiredTool || m.requiredTool,
+    requiredTool: ov.requiredTool !== undefined ? ov.requiredTool : m.requiredTool,
     hints: Array.isArray(ov.hints) && ov.hints.length > 0 ? ov.hints : m.hints,
-    unlockMessage: ov.unlockMessage || m.unlockMessage,
+    unlockMessage: ov.unlockMessage !== undefined ? ov.unlockMessage : m.unlockMessage,
     rewardXp: ov.rewardXp !== undefined && Number(ov.rewardXp) > 0 ? Number(ov.rewardXp) : m.rewardXp,
+    challengeType: ov.challengeType || m.challengeType,
     data: ov.data && typeof ov.data === 'object' ? ov.data : m.data,
+    beaconPos: ov.beaconPos && typeof ov.beaconPos.x === 'number' ? ov.beaconPos : m.beaconPos,
     chestPositions: Array.isArray(ov.chestPositions) && ov.chestPositions.length > 0 ? ov.chestPositions : m.chestPositions,
     _overridden: true,
     _source: ov.source || 'sheets'
@@ -1777,11 +1845,40 @@ export function getGradeLabel(gradeId = '7mo') {
 
 export function getWorldsForGrade(gradeId = '7mo') {
   const base = WORLDS_BY_GRADE[gradeId] || WORLDS_7MO;
-  if (Object.keys(MISSION_OVERRIDES).length === 0) return base;
-  return base.map((w) => ({
-    ...w,
-    missions: w.missions.map(mergeMissionWithOverride)
-  }));
+  const customList = Object.values(CUSTOM_MISSIONS).filter(
+    (cm) => cm && cm.gradeId === gradeId && !DELETED_MISSIONS.has(cm.id)
+  );
+
+  return base.map((w) => {
+    const activeBase = w.missions
+      .filter((m) => !DELETED_MISSIONS.has(m.id))
+      .map(mergeMissionWithOverride);
+
+    const areaCustoms = customList
+      .filter((cm) => cm.areaId === w.id)
+      .sort((a, b) => Number(a.order || 999) - Number(b.order || 999));
+
+    const combined = [...activeBase];
+    for (const cm of areaCustoms) {
+      const merged = mergeMissionWithOverride({
+        ...cm,
+        areaId: w.id,
+        chestPositions: Array.isArray(cm.chestPositions) ? cm.chestPositions : [],
+        beaconPos: cm.beaconPos && typeof cm.beaconPos.x === 'number'
+          ? cm.beaconPos
+          : pickBeaconPos(combined, w.id),
+        _custom: true,
+        _source: cm.source || 'local'
+      });
+      combined.push(merged);
+    }
+
+    combined.sort((a, b) => Number(a.order || 999) - Number(b.order || 999));
+    return {
+      ...w,
+      missions: combined
+    };
+  });
 }
 
 export function getWorldById(id, gradeId = '7mo') {

@@ -16,6 +16,7 @@ export class ChallengeManager {
     this.activeMission = null;
     this.hintLevel = 0;
     this.attempts = 0;
+    this.dragSelectedTokenId = null;
   }
 
   close() {
@@ -515,6 +516,133 @@ export class ChallengeManager {
         `;
       }
 
+      case 'true_false': {
+        const statements = d.statements || [];
+        return `
+          ${d.passage ? `<div class="passage-box">${escapeHtml(d.passage)}</div>` : ''}
+          ${d.instruction ? `<p class="field-prompt">${escapeHtml(d.instruction)}</p>` : ''}
+          <div class="inputs-stack">
+            ${statements.map((st, idx) => `
+              <div class="tf-row">
+                <div class="tf-statement"><strong>${idx + 1}.</strong> ${escapeHtml(st.text)}</div>
+                <div class="tf-toggle-group" role="radiogroup" aria-label="Afirmación ${idx + 1}">
+                  <label class="tf-choice">
+                    <input type="radio" name="tf-${escapeHtml(st.id || idx)}" value="true" />
+                    <span>Verdadero</span>
+                  </label>
+                  <label class="tf-choice">
+                    <input type="radio" name="tf-${escapeHtml(st.id || idx)}" value="false" />
+                    <span>Falso</span>
+                  </label>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      case 'multiple_choice': {
+        const questions = d.questions || [];
+        return `
+          ${d.passage ? `<div class="passage-box">${escapeHtml(d.passage)}</div>` : ''}
+          <div class="inputs-stack">
+            ${questions.map((q, qIdx) => `
+              <div class="challenge-section" style="${qIdx === 0 && !d.passage ? 'border-top:none;padding-top:0;' : ''}">
+                <h3 class="section-subtitle">${questions.length > 1 ? `Pregunta ${qIdx + 1}` : 'Consigna de opción múltiple'}</h3>
+                <p class="field-prompt">${escapeHtml(q.prompt)}</p>
+                <div class="option-grid">
+                  ${(q.options || []).map((opt, oIdx) => `
+                    <label class="option-card">
+                      <input type="radio" name="mc-${escapeHtml(q.id || qIdx)}" value="${oIdx}" />
+                      <span>${escapeHtml(opt)}</span>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      case 'fill_blanks': {
+        const items = d.items || [];
+        return `
+          ${d.passage ? `<div class="passage-box">${escapeHtml(d.passage)}</div>` : ''}
+          ${d.instruction ? `<p class="field-prompt">${escapeHtml(d.instruction)}</p>` : ''}
+          <div class="inputs-stack">
+            ${items.map((it, idx) => `
+              <div class="blank-sentence">
+                <span class="blank-num tabular-nums">${idx + 1}.</span>
+                <span>${escapeHtml(it.before || '')}</span>
+                <input
+                  type="text"
+                  class="text-input blank-input"
+                  data-blank-id="${escapeHtml(it.id || idx)}"
+                  placeholder="Completa..."
+                  autocomplete="off"
+                />
+                <span>${escapeHtml(it.after || '')}</span>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      case 'match_pairs': {
+        const pairs = d.pairs || [];
+        // Deterministically scramble right-side choices so they don't align 1-to-1 by default
+        const rightChoices = [...pairs]
+          .map((p) => p.right)
+          .sort((a, b) => a.localeCompare(b, 'es'));
+        if (rightChoices.length > 1 && pairs.every((p, i) => p.right === rightChoices[i])) {
+          rightChoices.push(rightChoices.shift());
+        }
+        return `
+          ${d.instruction ? `<p class="field-prompt">${escapeHtml(d.instruction)}</p>` : ''}
+          <div class="inputs-stack">
+            ${pairs.map((p, idx) => `
+              <div class="classify-row match-row">
+                <span class="classify-label"><strong>${idx + 1}.</strong> ${escapeHtml(p.left)}</span>
+                <select class="text-select" data-match-id="${escapeHtml(p.id || idx)}">
+                  <option value="">Asociar con...</option>
+                  ${rightChoices.map((rc) => `<option value="${escapeHtml(rc)}">${escapeHtml(rc)}</option>`).join('')}
+                </select>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      case 'drag_drop': {
+        const zones = d.zones || [];
+        const tokens = [...(d.tokens || [])].sort((a, b) => String(a.text).localeCompare(String(b.text), 'es'));
+        return `
+          ${d.instruction ? `<p class="field-prompt">${escapeHtml(d.instruction)}</p>` : ''}
+          <p class="muted-note">Arrastra cada ficha hacia su zona correspondiente, o haz clic en una ficha y luego clic en la zona destino.</p>
+          <div class="drag-pool" data-drop-zone="__pool__">
+            <div class="drag-pool-label">Fichas disponibles (suelta aquí para quitar de una zona)</div>
+            <div class="drag-chips-wrap" data-zone-container="__pool__">
+              ${tokens.map((tk) => `
+                <button
+                  type="button"
+                  class="drag-chip"
+                  draggable="true"
+                  data-token-id="${escapeHtml(tk.id)}"
+                >${escapeHtml(tk.text)}</button>
+              `).join('')}
+            </div>
+          </div>
+          <div class="drop-zones-grid">
+            ${zones.map((z) => `
+              <div class="drop-zone" data-drop-zone="${escapeHtml(z.id)}">
+                <div class="drop-zone-head">${escapeHtml(z.label)}</div>
+                <div class="drag-chips-wrap drop-zone-items" data-zone-container="${escapeHtml(z.id)}"></div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
       default:
         return '<p>Desafío listo.</p>';
     }
@@ -541,6 +669,63 @@ export class ChallengeManager {
         if (out) out.textContent = Number(numLine.value).toFixed(2).replace('.', ',');
       });
     }
+
+    // Drag-and-drop + accessible click-to-place wiring
+    this.dragSelectedTokenId = null;
+    const moveTokenToZone = (tokenId, zoneId) => {
+      if (!tokenId || !zoneId) return;
+      const chip = this.root.querySelector(`[data-token-id="${CSS.escape(tokenId)}"]`);
+      const container = this.root.querySelector(`[data-zone-container="${CSS.escape(zoneId)}"]`);
+      if (!chip || !container) return;
+      container.appendChild(chip);
+      chip.classList.remove('is-selected');
+      this.dragSelectedTokenId = null;
+    };
+
+    this.root.querySelectorAll('[data-token-id]').forEach((chip) => {
+      chip.addEventListener('dragstart', (e) => {
+        const tid = chip.getAttribute('data-token-id');
+        e.dataTransfer?.setData('text/plain', tid || '');
+        chip.classList.add('is-dragging');
+      });
+      chip.addEventListener('dragend', () => {
+        chip.classList.remove('is-dragging');
+      });
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const tid = chip.getAttribute('data-token-id');
+        if (this.dragSelectedTokenId === tid) {
+          chip.classList.remove('is-selected');
+          this.dragSelectedTokenId = null;
+          return;
+        }
+        this.root.querySelectorAll('[data-token-id].is-selected').forEach((el) => el.classList.remove('is-selected'));
+        this.dragSelectedTokenId = tid;
+        chip.classList.add('is-selected');
+      });
+    });
+
+    this.root.querySelectorAll('[data-drop-zone]').forEach((zoneEl) => {
+      zoneEl.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        zoneEl.classList.add('is-drag-over');
+      });
+      zoneEl.addEventListener('dragleave', () => {
+        zoneEl.classList.remove('is-drag-over');
+      });
+      zoneEl.addEventListener('drop', (e) => {
+        e.preventDefault();
+        zoneEl.classList.remove('is-drag-over');
+        const tid = e.dataTransfer?.getData('text/plain') || this.dragSelectedTokenId;
+        const zid = zoneEl.getAttribute('data-drop-zone');
+        moveTokenToZone(tid, zid);
+      });
+      zoneEl.addEventListener('click', () => {
+        if (!this.dragSelectedTokenId) return;
+        const zid = zoneEl.getAttribute('data-drop-zone');
+        moveTokenToZone(this.dragSelectedTokenId, zid);
+      });
+    });
 
     // Graduated hints without penalty
     const btnHint = this.root.querySelector('#btn-show-hint');
@@ -710,6 +895,96 @@ export class ChallengeManager {
           const picked = this.root.querySelector('input[name="mcalc-pick"]:checked')?.value;
           if (Number(picked) !== d.pick.answerIndex) {
             return { ok: false, message: `Revisa la selección conceptual: "${d.pick.prompt}".` };
+          }
+        }
+        return { ok: true };
+      }
+
+      case 'true_false': {
+        const statements = d.statements || [];
+        for (let i = 0; i < statements.length; i++) {
+          const st = statements[i];
+          const val = this.root.querySelector(`input[name="tf-${CSS.escape(String(st.id ?? i))}"]:checked`)?.value;
+          if (val === undefined) {
+            return { ok: false, message: `Selecciona Verdadero o Falso en la afirmación ${i + 1}.` };
+          }
+          if ((val === 'true') !== Boolean(st.answer)) {
+            return { ok: false, message: `Revisa la afirmación ${i + 1}: "${st.text}".` };
+          }
+        }
+        return { ok: true };
+      }
+
+      case 'multiple_choice': {
+        const questions = d.questions || [];
+        for (let i = 0; i < questions.length; i++) {
+          const q = questions[i];
+          const picked = this.root.querySelector(`input[name="mc-${CSS.escape(String(q.id ?? i))}"]:checked`)?.value;
+          if (picked === undefined) {
+            return { ok: false, message: `Elige una opción en "${q.prompt}".` };
+          }
+          if (Number(picked) !== Number(q.answerIndex)) {
+            return { ok: false, message: `Revisa tu elección en: "${q.prompt}".` };
+          }
+        }
+        return { ok: true };
+      }
+
+      case 'fill_blanks': {
+        const normText = (s) => String(s ?? '')
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/\s+/g, ' ');
+        const items = d.items || [];
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          const raw = this.root.querySelector(`[data-blank-id="${CSS.escape(String(it.id ?? i))}"]`)?.value ?? '';
+          if (!String(raw).trim()) {
+            return { ok: false, message: `Completa el espacio en blanco ${i + 1}.` };
+          }
+          const expectedRaw = String(it.answer ?? '').trim();
+          const numExpected = Number(expectedRaw.replace(',', '.'));
+          const numUser = Number(String(raw).trim().replace(',', '.'));
+          const isNumericTarget = expectedRaw !== '' && !Number.isNaN(numExpected);
+          if (isNumericTarget) {
+            if (Number.isNaN(numUser) || Math.abs(numUser - numExpected) > 0.02) {
+              return { ok: false, message: `Revisa el valor ingresado en el punto ${i + 1}.` };
+            }
+          } else if (normText(raw) !== normText(expectedRaw)) {
+            return { ok: false, message: `Revisa la respuesta escrita en el punto ${i + 1}.` };
+          }
+        }
+        return { ok: true };
+      }
+
+      case 'match_pairs': {
+        const pairs = d.pairs || [];
+        for (let i = 0; i < pairs.length; i++) {
+          const p = pairs[i];
+          const val = this.root.querySelector(`[data-match-id="${CSS.escape(String(p.id ?? i))}"]`)?.value;
+          if (!val) {
+            return { ok: false, message: `Selecciona una pareja para "${p.left}".` };
+          }
+          if (val !== p.right) {
+            return { ok: false, message: `Revisa la asociación elegida para "${p.left}".` };
+          }
+        }
+        return { ok: true };
+      }
+
+      case 'drag_drop': {
+        const tokens = d.tokens || [];
+        for (const tk of tokens) {
+          const chip = this.root.querySelector(`[data-token-id="${CSS.escape(String(tk.id))}"]`);
+          const container = chip?.closest('[data-zone-container]');
+          const currentZone = container?.getAttribute('data-zone-container');
+          if (!currentZone || currentZone === '__pool__') {
+            return { ok: false, message: `Ubica la ficha "${tk.text}" en una de las zonas destino.` };
+          }
+          if (currentZone !== tk.targetZoneId) {
+            return { ok: false, message: `Revisa en qué zona colocaste la ficha "${tk.text}".` };
           }
         }
         return { ok: true };

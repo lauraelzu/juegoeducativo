@@ -106,6 +106,17 @@ function setTeacherConfigValue_(tcSheet, key, value) {
   tcSheet.appendRow([key, String(value || '').trim()]);
 }
 
+function readDeletedMissions_(env) {
+  const raw = getTeacherConfigValue_(env.tcSheet, 'DELETED_MISSIONS_JSON');
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
 function getConsignasSpreadsheet_(env) {
   const extId = getTeacherConfigValue_(env.tcSheet, 'CONSIGNAS_SHEET_ID');
   if (extId) {
@@ -180,6 +191,7 @@ function doGet(e) {
     return jsonOut_({
       ok: true,
       consignas: readConsignas_(env, gradeId, areaId),
+      deletedMissions: readDeletedMissions_(env),
       consignasSheetId: getTeacherConfigValue_(env.tcSheet, 'CONSIGNAS_SHEET_ID')
     });
   }
@@ -270,8 +282,15 @@ function doPost(e) {
     return jsonOut_({
       ok: true,
       consignas: readConsignas_(env, payload.gradeId || 'all', payload.areaId || 'all'),
+      deletedMissions: readDeletedMissions_(env),
       consignasSheetId: getTeacherConfigValue_(env.tcSheet, 'CONSIGNAS_SHEET_ID')
     });
+  }
+
+  if (action === 'updateDeletedMissions') {
+    const list = Array.isArray(payload.deletedMissions) ? payload.deletedMissions : [];
+    setTeacherConfigValue_(env.tcSheet, 'DELETED_MISSIONS_JSON', JSON.stringify(list));
+    return jsonOut_({ ok: true, deletedMissions: list });
   }
 
   if (action === 'upsertConsigna') {
@@ -525,6 +544,7 @@ function buildClassData_(env) {
     students: students,
     missionConfig: missionConfig,
     consignas: readConsignas_(env, 'all', 'all'),
+    deletedMissions: readDeletedMissions_(env),
     consignasSheetId: getTeacherConfigValue_(env.tcSheet, 'CONSIGNAS_SHEET_ID')
   };
 }

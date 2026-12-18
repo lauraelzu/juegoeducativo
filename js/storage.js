@@ -2,7 +2,15 @@
  * ICEICRAFT - Persistencia local, autenticación SHA-256 y sincronización con Google Sheets (.gs)
  */
 
-import { getAllMissionsFlat, getGradeLabel, getWorldsForGrade, setMissionOverrides } from './curriculum.js';
+import {
+  getAllMissionsFlat,
+  getGradeLabel,
+  getWorldsForGrade,
+  isBaseMissionId,
+  setCustomMissions,
+  setDeletedMissions,
+  setMissionOverrides
+} from './curriculum.js';
 
 const STORAGE_KEY = 'iceicraft_store_v1';
 const SESSION_KEY = 'iceicraft_session_v1';
@@ -286,6 +294,8 @@ function createInitialStore() {
     students: structuredClone(DEFAULT_STUDENTS),
     missionConfig: missionLocks,
     missionOverrides: {},
+    customMissions: {},
+    deletedMissions: [],
     pendingQueue: [],
     lastSyncAt: null
   };
@@ -295,6 +305,8 @@ class StorageManager {
   constructor() {
     this.store = this.loadStore();
     setMissionOverrides(this.store.missionOverrides || {});
+    setCustomMissions(this.store.customMissions || {});
+    setDeletedMissions(this.store.deletedMissions || []);
     this.readyPromise = this.ensureHashes().then(() => {
       if (this.getGasUrl()) {
         this.refreshConsignasFromGas();
@@ -330,7 +342,9 @@ class StorageManager {
         gasUrl: apiFromUrl || parsed.gasUrl || DEFAULT_GAS_URL,
         consignasSheetId: parsed.consignasSheetId || '',
         missionConfig: { ...fallback.missionConfig, ...(parsed.missionConfig || {}) },
-        missionOverrides: parsed.missionOverrides && typeof parsed.missionOverrides === 'object' ? parsed.missionOverrides : {}
+        missionOverrides: parsed.missionOverrides && typeof parsed.missionOverrides === 'object' ? parsed.missionOverrides : {},
+        customMissions: parsed.customMissions && typeof parsed.customMissions === 'object' ? parsed.customMissions : {},
+        deletedMissions: Array.isArray(parsed.deletedMissions) ? parsed.deletedMissions : []
       };
     } catch {
       return createInitialStore();
@@ -588,61 +602,182 @@ class StorageManager {
     });
   }
 
+  syncCurriculumState() {
+    setMissionOverrides(this.store.missionOverrides || {});
+    setCustomMissions(this.store.customMissions || {});
+    setDeletedMissions(this.store.deletedMissions || []);
+  }
+
   saveMissionOverride(gradeId, areaId, missionPatch) {
     if (!missionPatch?.id) return;
+    const now = new Date().toISOString();
     this.store.missionOverrides = this.store.missionOverrides || {};
+    this.store.customMissions = this.store.customMissions || {};
+
+    const isCustom = Boolean(this.store.customMissions[missionPatch.id]) || !isBaseMissionId(missionPatch.id, gradeId);
+    if (isCustom) {
+      const prev = this.store.customMissions[missionPatch.id] || {};
+      const record = {
+        ...prev,
+        ...missionPatch,
+        gradeId,
+        areaId,
+        source: 'local',
+        updatedAt: now
+      };
+      this.store.customMissions[missionPatch.id] = record;
+      delete this.store.missionOverrides[missionPatch.id];
+      this.syncCurriculumState();
+      this.saveStore();
+      this.pushToGas('upsertConsigna', record);
+      return record;
+    }
+
     this.store.missionOverrides[missionPatch.id] = {
       ...missionPatch,
       gradeId,
       areaId,
       source: 'local',
-      updatedAt: new Date().toISOString()
+      updatedAt: now
     };
-    setMissionOverrides(this.store.missionOverrides);
+    this.syncCurriculumState();
     this.saveStore();
     this.pushToGas('upsertConsigna', {
       ...this.store.missionOverrides[missionPatch.id],
       gradeId,
       areaId
     });
+    return this.store.missionOverrides[missionPatch.id];
+  }
+
+  addCustomConsigna(gradeId, areaId, missionData) {
+    this.store.customMissions = this.store.customMissions || {};
+    this.store.missionConfig = this.store.missionConfig || {};
+    const existingWorld = getWorldsForGrade(gradeId).find((w) => w.id === areaId);
+    const nextOrder = existingWorld
+      ? existingWorld.missions.reduce((maxO, m) => Math.max(maxO, Number(m.order || 0)), 0) + 1
+      : 1;
+    const cleanId = missionData.id || `custom_${gradeId}_${areaId}_${Date.now().toString(36)}`;
+    const record = {
+      ...missionData,
+      id: cleanId,
+      gradeId,
+      areaId,
+      order: Number(missionData.order || nextOrder),
+      chestPositions: Array.isArray(missionData.chestPositions) ? missionData.chestPositions : [],
+      source: 'local',
+      updatedAt: new Date().toISOString()
+    };
+    this.store.customMissions[cleanId] = record;
+    this.store.missionConfig[cleanId] = true;
+    this.syncCurriculumState();
+    this.saveStore();
+    this.pushToGas('upsertConsigna', record);
+    return record;
+  }
+
+  deleteConsigna(missionId, gradeId = '7mo', areaId = 'matematica') {
+    if (!missionId) return { ok: false };
+    this.store.customMissions = this.store.customMissions || {};
+    this.store.missionOverrides = this.store.missionOverrides || {};
+    this.store.deletedMissions = this.store.deletedMissions || [];
+
+    const isCustom = Boolean(this.store.customMissions[missionId]) || !isBaseMissionId(missionId, gradeId);
+    if (isCustom) {
+      delete this.store.customMissions[missionId];
+      delete this.store.missionOverrides[missionId];
+      delete this.store.missionConfig[missionId];
+      this.syncCurriculumState();
+      this.saveStore();
+      this.pushToGas('deleteConsigna', { missionId, gradeId, areaId });
+      return { ok: true, kind: 'custom' };
+    }
+
+    if (!this.store.deletedMissions.includes(missionId)) {
+      this.store.deletedMissions.push(missionId);
+    }
+    delete this.store.missionOverrides[missionId];
+    this.syncCurriculumState();
+    this.saveStore();
+    this.pushToGas('deleteConsigna', { missionId, gradeId, areaId });
+    this.pushToGas('updateDeletedMissions', { deletedMissions: this.store.deletedMissions });
+    return { ok: true, kind: 'base' };
+  }
+
+  restoreDeletedConsigna(missionId) {
+    if (!Array.isArray(this.store.deletedMissions)) return;
+    this.store.deletedMissions = this.store.deletedMissions.filter((id) => id !== missionId);
+    this.syncCurriculumState();
+    this.saveStore();
+    this.pushToGas('updateDeletedMissions', { deletedMissions: this.store.deletedMissions });
+  }
+
+  restoreAllDeletedConsignas() {
+    this.store.deletedMissions = [];
+    this.syncCurriculumState();
+    this.saveStore();
+    this.pushToGas('updateDeletedMissions', { deletedMissions: [] });
+  }
+
+  getDeletedMissionIds() {
+    return Array.isArray(this.store.deletedMissions) ? [...this.store.deletedMissions] : [];
   }
 
   resetMissionOverride(missionId, gradeId = '7mo', areaId = 'matematica') {
     if (!this.store.missionOverrides?.[missionId]) return;
     delete this.store.missionOverrides[missionId];
-    setMissionOverrides(this.store.missionOverrides);
+    this.syncCurriculumState();
     this.saveStore();
     this.pushToGas('deleteConsigna', { missionId, gradeId, areaId });
   }
 
-  applyRemoteConsignas(consignasList = []) {
-    if (!Array.isArray(consignasList) || consignasList.length === 0) return 0;
+  applyRemoteConsignas(consignasList = [], remoteDeleted = null) {
     this.store.missionOverrides = this.store.missionOverrides || {};
+    this.store.customMissions = this.store.customMissions || {};
+    if (Array.isArray(remoteDeleted)) {
+      this.store.deletedMissions = remoteDeleted.filter(Boolean);
+    }
+
     let applied = 0;
-    consignasList.forEach((c) => {
-      if (!c?.id) return;
-      this.store.missionOverrides[c.id] = {
-        id: c.id,
-        gradeId: c.gradeId,
-        areaId: c.areaId,
-        order: c.order,
-        eje: c.eje,
-        ap: c.ap,
-        pci: c.pci,
-        title: c.title,
-        narrative: c.narrative,
-        requiredTool: c.requiredTool,
-        hints: Array.isArray(c.hints) ? c.hints : [],
-        unlockMessage: c.unlockMessage,
-        rewardXp: c.rewardXp,
-        challengeType: c.challengeType,
-        data: c.data && typeof c.data === 'object' ? c.data : undefined,
-        source: 'sheets',
-        updatedAt: c.updatedAt || new Date().toISOString()
-      };
-      applied++;
-    });
-    setMissionOverrides(this.store.missionOverrides);
+    const deletedSet = new Set(this.store.deletedMissions || []);
+    if (Array.isArray(consignasList)) {
+      consignasList.forEach((c) => {
+        if (!c?.id || deletedSet.has(c.id)) return;
+        const normalized = {
+          id: c.id,
+          gradeId: c.gradeId,
+          areaId: c.areaId,
+          order: c.order,
+          eje: c.eje,
+          ap: c.ap,
+          pci: c.pci,
+          title: c.title,
+          narrative: c.narrative,
+          requiredTool: c.requiredTool !== undefined ? c.requiredTool : '',
+          hints: Array.isArray(c.hints) ? c.hints : [],
+          unlockMessage: c.unlockMessage,
+          rewardXp: c.rewardXp,
+          challengeType: c.challengeType,
+          data: c.data && typeof c.data === 'object' ? c.data : undefined,
+          source: 'sheets',
+          updatedAt: c.updatedAt || new Date().toISOString()
+        };
+
+        if (isBaseMissionId(c.id, c.gradeId)) {
+          this.store.missionOverrides[c.id] = normalized;
+        } else {
+          const prev = this.store.customMissions[c.id];
+          this.store.customMissions[c.id] = {
+            ...(prev || {}),
+            ...normalized,
+            chestPositions: prev?.chestPositions || []
+          };
+        }
+        applied++;
+      });
+    }
+
+    this.syncCurriculumState();
     this.saveStore();
     return applied;
   }
@@ -654,8 +789,8 @@ class StorageManager {
       const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}action=getConsignas`);
       if (!res.ok) return;
       const data = await res.json();
-      if (data?.ok && Array.isArray(data.consignas)) {
-        this.applyRemoteConsignas(data.consignas);
+      if (data?.ok) {
+        this.applyRemoteConsignas(data.consignas || [], data.deletedMissions);
         if (data.consignasSheetId !== undefined) {
           this.store.consignasSheetId = data.consignasSheetId || '';
           this.saveStore();
@@ -677,7 +812,7 @@ class StorageManager {
     if (res.consignasSheetId !== undefined) {
       this.store.consignasSheetId = res.consignasSheetId || '';
     }
-    const count = this.applyRemoteConsignas(res.consignas || []);
+    const count = this.applyRemoteConsignas(res.consignas || [], res.deletedMissions);
     this.store.lastSyncAt = new Date().toISOString();
     this.saveStore();
     return {
@@ -860,8 +995,8 @@ class StorageManager {
       if (remote.missionConfig) {
         this.store.missionConfig = { ...this.store.missionConfig, ...remote.missionConfig };
       }
-      if (Array.isArray(remote.consignas) && remote.consignas.length > 0) {
-        this.applyRemoteConsignas(remote.consignas);
+      if (Array.isArray(remote.consignas) || Array.isArray(remote.deletedMissions)) {
+        this.applyRemoteConsignas(remote.consignas || [], remote.deletedMissions);
       }
       if (remote.consignasSheetId !== undefined) {
         this.store.consignasSheetId = remote.consignasSheetId || '';

@@ -15,6 +15,8 @@ const _color = new THREE.Color();
 
 const WORLD_HALF = 18;
 const MAX_TERRAIN_HEIGHT = 8;
+const PLAYER_RADIUS = 0.32;
+const PLAYER_HEIGHT = 1.78;
 
 function detectSoftwareGl() {
   try {
@@ -117,8 +119,9 @@ export class VoxelWorldEngine {
     this.geometries = [];
     this.worldGroup = new THREE.Group();
 
-    // Interactive entities
+    // Interactive entities & solid prop colliders
     this.interactables = []; // { id, kind, pos, mesh, data, collected/solved }
+    this.propColliders = []; // { minX, maxX, minY, maxY, minZ, maxZ }
     this.blueprintSlots = []; // { x, y, z, mesh, filled }
     this.raycastTargets = [];
     this.raycaster = new THREE.Raycaster();
@@ -332,6 +335,7 @@ export class VoxelWorldEngine {
     this.textures = [];
     this.blocks.clear();
     this.interactables = [];
+    this.propColliders = [];
     this.blueprintSlots = [];
     this.raycastTargets = [];
   }
@@ -674,6 +678,14 @@ export class VoxelWorldEngine {
     };
     hitbox.userData.interactable = entry;
     this.interactables.push(entry);
+    this.propColliders.push({
+      minX: x - 0.72,
+      maxX: x + 0.72,
+      minY: y,
+      maxY: y + 1.08,
+      minZ: z - 0.72,
+      maxZ: z + 0.72
+    });
     this.refreshRaycastTargets();
   }
 
@@ -729,6 +741,14 @@ export class VoxelWorldEngine {
     };
     hitbox.userData.interactable = entry;
     this.interactables.push(entry);
+    this.propColliders.push({
+      minX: x - 0.45,
+      maxX: x + 0.45,
+      minY: y - 0.5,
+      maxY: y + 0.28,
+      minZ: z - 0.36,
+      maxZ: z + 0.36
+    });
     this.refreshRaycastTargets();
   }
 
@@ -806,6 +826,14 @@ export class VoxelWorldEngine {
     };
     hitbox.userData.interactable = entry;
     this.interactables.push(entry);
+    this.propColliders.push({
+      minX: x - 0.65,
+      maxX: x + 0.65,
+      minY: y - 0.5,
+      maxY: y + 1.6,
+      minZ: z - 0.65,
+      maxZ: z + 0.65
+    });
     this.refreshRaycastTargets();
   }
 
@@ -936,6 +964,16 @@ export class VoxelWorldEngine {
           return;
         }
         if (!this.getBlock(nx, ny, nz)) {
+          // Prevent placing a solid block directly inside the player's body
+          const overlapsPlayer =
+            this.player.pos.x + PLAYER_RADIUS > nx - 0.5 &&
+            this.player.pos.x - PLAYER_RADIUS < nx + 0.5 &&
+            this.player.pos.y + PLAYER_HEIGHT > ny - 0.5 &&
+            this.player.pos.y + 0.05 < ny + 0.5 &&
+            this.player.pos.z + PLAYER_RADIUS > nz - 0.5 &&
+            this.player.pos.z - PLAYER_RADIUS < nz + 0.5;
+          if (overlapsPlayer) return;
+
           this.blocks.set(this.keyOf(nx, ny, nz), {
             x: nx,
             y: ny,
@@ -1076,6 +1114,103 @@ export class VoxelWorldEngine {
     return Boolean(b && b.type !== 'water');
   }
 
+  hitsPropAt(px, py, pz, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT) {
+    const pMinX = px - radius;
+    const pMaxX = px + radius;
+    const pMinY = py + 0.05;
+    const pMaxY = py + height;
+    const pMinZ = pz - radius;
+    const pMaxZ = pz + radius;
+
+    for (let i = 0; i < this.propColliders.length; i++) {
+      const c = this.propColliders[i];
+      if (
+        pMaxX > c.minX && pMinX < c.maxX &&
+        pMaxY > c.minY && pMinY < c.maxY &&
+        pMaxZ > c.minZ && pMinZ < c.maxZ
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  collidesAt(px, py, pz, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT) {
+    if (this.hitsPropAt(px, py, pz, radius, height)) return true;
+
+    const pMinX = px - radius;
+    const pMaxX = px + radius;
+    const pMinY = py + 0.05;
+    const pMaxY = py + height;
+    const pMinZ = pz - radius;
+    const pMaxZ = pz + radius;
+
+    const minBx = Math.floor(pMinX + 0.5);
+    const maxBx = Math.floor(pMaxX + 0.5);
+    const minBy = Math.floor(pMinY + 0.5);
+    const maxBy = Math.floor(pMaxY + 0.5);
+    const minBz = Math.floor(pMinZ + 0.5);
+    const maxBz = Math.floor(pMaxZ + 0.5);
+
+    for (let bx = minBx; bx <= maxBx; bx++) {
+      for (let by = minBy; by <= maxBy; by++) {
+        for (let bz = minBz; bz <= maxBz; bz++) {
+          const b = this.getBlock(bx, by, bz);
+          if (!b || b.type === 'water') continue;
+          if (
+            pMaxX > bx - 0.5 && pMinX < bx + 0.5 &&
+            pMaxY > by - 0.5 && pMinY < by + 0.5 &&
+            pMaxZ > bz - 0.5 && pMinZ < bz + 0.5
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  getFootprintGroundTop(px, py, pz, radius = PLAYER_RADIUS) {
+    const pMinX = px - radius;
+    const pMaxX = px + radius;
+    const pMinZ = pz - radius;
+    const pMaxZ = pz + radius;
+    const minBx = Math.floor(pMinX + 0.5);
+    const maxBx = Math.floor(pMaxX + 0.5);
+    const minBz = Math.floor(pMinZ + 0.5);
+    const maxBz = Math.floor(pMaxZ + 0.5);
+    const maxSearchY = Math.min(MAX_TERRAIN_HEIGHT + 4, Math.floor(py + 0.12));
+
+    let bestTop = 0.5;
+    for (let bx = minBx; bx <= maxBx; bx++) {
+      for (let bz = minBz; bz <= maxBz; bz++) {
+        for (let by = maxSearchY; by >= 0; by--) {
+          const b = this.getBlock(bx, by, bz);
+          if (b && b.type !== 'water') {
+            const top = by + 0.5;
+            if (top <= py + 0.12 && top > bestTop) {
+              bestTop = top;
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < this.propColliders.length; i++) {
+      const c = this.propColliders[i];
+      if (
+        pMaxX > c.minX && pMinX < c.maxX &&
+        pMaxZ > c.minZ && pMinZ < c.maxZ &&
+        c.maxY <= py + 0.12 && c.maxY > bestTop
+      ) {
+        bestTop = c.maxY;
+      }
+    }
+
+    return bestTop;
+  }
+
   updatePlayerTransform(dt) {
     // Camera keyboard rotate (Q/E or left/right optional)
     if (this.keys['KeyQ']) this.camYaw += dt * 1.9;
@@ -1100,39 +1235,52 @@ export class VoxelWorldEngine {
       this.player.yaw += diff * Math.min(1, dt * 12);
     }
 
-    // Horizontal move with step-up voxel collision
+    // Horizontal move with axis-separated AABB collision and 1-block terrain step-up
     const nextX = THREE.MathUtils.clamp(this.player.pos.x + _v3.x * speed * dt, -WORLD_HALF + 2.5, WORLD_HALF - 2.5);
     const nextZ = THREE.MathUtils.clamp(this.player.pos.z + _v3.z * speed * dt, -WORLD_HALF + 2.5, WORLD_HALF - 2.5);
 
-    const feetY = this.player.pos.y;
-    const blockedX = this.isSolidAt(nextX, feetY + 0.35, this.player.pos.z) || this.isSolidAt(nextX, feetY + 1.25, this.player.pos.z);
-    if (!blockedX) {
-      this.player.pos.x = nextX;
-    } else if (!this.isSolidAt(nextX, feetY + 1.35, this.player.pos.z) && this.player.onGround) {
-      this.player.pos.x = nextX;
-      this.player.pos.y += 1.02;
-    }
+    const tryMove = (candX, candZ) => {
+      const curY = this.player.pos.y;
+      if (!this.collidesAt(candX, curY, candZ)) {
+        this.player.pos.x = candX;
+        this.player.pos.z = candZ;
+        return;
+      }
+      if (this.player.onGround && !this.hitsPropAt(candX, curY, candZ)) {
+        const stepY = Math.floor(curY) + 1.5;
+        if (stepY - curY > 0.02 && stepY - curY <= 1.05 && !this.collidesAt(candX, stepY, candZ)) {
+          this.player.pos.x = candX;
+          this.player.pos.z = candZ;
+          this.player.pos.y = stepY;
+        }
+      }
+    };
 
-    const blockedZ = this.isSolidAt(this.player.pos.x, this.player.pos.y + 0.35, nextZ) || this.isSolidAt(this.player.pos.x, this.player.pos.y + 1.25, nextZ);
-    if (!blockedZ) {
-      this.player.pos.z = nextZ;
-    } else if (!this.isSolidAt(this.player.pos.x, this.player.pos.y + 1.35, nextZ) && this.player.onGround) {
-      this.player.pos.z = nextZ;
-      this.player.pos.y += 1.02;
-    }
+    tryMove(nextX, this.player.pos.z);
+    tryMove(this.player.pos.x, nextZ);
 
-    // Gravity
+    // Gravity & vertical AABB collision (prevents head clipping and roof snapping)
     this.player.vel.y -= 20 * dt;
-    this.player.pos.y += this.player.vel.y * dt;
+    const dy = this.player.vel.y * dt;
+    const nextY = this.player.pos.y + dy;
 
-    const groundBlockY = this.getSurfaceY(Math.round(this.player.pos.x), Math.round(this.player.pos.z));
-    const groundTop = groundBlockY + 0.5;
-    if (this.player.pos.y <= groundTop) {
-      this.player.pos.y = groundTop;
-      this.player.vel.y = 0;
-      this.player.onGround = true;
-    } else {
+    if (dy > 0) {
+      if (this.collidesAt(this.player.pos.x, nextY, this.player.pos.z)) {
+        this.player.vel.y = 0;
+      } else {
+        this.player.pos.y = nextY;
+      }
       this.player.onGround = false;
+    } else {
+      const groundTop = this.getFootprintGroundTop(this.player.pos.x, this.player.pos.y, this.player.pos.z);
+      if (nextY <= groundTop) {
+        this.player.pos.y = groundTop;
+        this.player.vel.y = 0;
+        this.player.onGround = true;
+      } else {
+        this.player.pos.y = nextY;
+        this.player.onGround = false;
+      }
     }
 
     // Avatar animation
