@@ -1,5 +1,6 @@
 import { GRADES, getGradeLabel, getWorldsForGrade, getWorldById } from './curriculum.js';
 import { VoxelWorldEngine } from './world3d.js';
+import { MenuScene3D } from './menu3d.js';
 import { ChallengeManager } from './challenges.js';
 import { TeacherPanel } from './teacher.js';
 import { UserGuideModal } from './guide.js';
@@ -25,9 +26,13 @@ class IceicraftApp {
 
     this.session = null;
     this.authGradeId = '1ro';
+    this.authWorldId = 'matematica';
     this.activeGradeId = '7mo';
     this.activeWorldId = 'matematica';
     this.engine = null;
+    this.menuScene = null;
+    this._hudWired = false;
+    this._hudToastTimer = null;
     this.challenges = new ChallengeManager(this.modalRoot, {
       getState: () => this.getStudentState(),
       onCraftTool: (tool) => this.handleCraftTool(tool),
@@ -84,257 +89,481 @@ class IceicraftApp {
 
   showAuth() {
     this.destroyEngine();
+    this.challenges.close();
     this.authScreen.classList.remove('hidden');
     this.gameScreen.classList.add('hidden');
     this.teacherScreen.classList.add('hidden');
     this.renderAuth();
   }
 
-  renderAuth(activeTab = 'student', errorMsg = '') {
-    const allStudents = storage.getStudents();
-    const gradeStudents = allStudents.filter((s) => (s.gradeId || '7mo') === this.authGradeId);
-    const rosterStudents = gradeStudents.length > 0 ? gradeStudents : allStudents;
-    const activeGradeObj = GRADES.find((g) => g.id === this.authGradeId) || GRADES[0];
-    const worldsForGrade = getWorldsForGrade(this.authGradeId);
-    const activeGrades = GRADES.filter((g) => g.active);
-    const totalGradeChallenges = worldsForGrade.reduce((sum, w) => sum + w.missions.length, 0);
+  getLogoSvg() {
+    return `
+      <svg class="menu-logo-svg" viewBox="0 0 64 64" width="54" height="54" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="icei-top" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#86efac" />
+            <stop offset="100%" stop-color="#22c55e" />
+          </linearGradient>
+          <linearGradient id="icei-left" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fbbf24" />
+            <stop offset="100%" stop-color="#d97706" />
+          </linearGradient>
+          <linearGradient id="icei-right" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#38bdf8" />
+            <stop offset="100%" stop-color="#0284c7" />
+          </linearGradient>
+        </defs>
+        <polygon points="32,4 58,18 32,32 6,18" fill="url(#icei-top)" stroke="#0f172a" stroke-width="2" stroke-linejoin="round" />
+        <polygon points="6,18 32,32 32,59 6,45" fill="url(#icei-left)" stroke="#0f172a" stroke-width="2" stroke-linejoin="round" />
+        <polygon points="58,18 32,32 32,59 58,45" fill="url(#icei-right)" stroke="#0f172a" stroke-width="2" stroke-linejoin="round" />
+        <polygon points="32,10 46,18 32,26 18,18" fill="rgba(255,255,255,0.28)" />
+        <polygon points="15,30 23,34.5 23,44 15,39.5" fill="rgba(255,255,255,0.24)" />
+        <polygon points="41,34.5 49,30 49,39.5 41,44" fill="rgba(255,255,255,0.22)" />
+      </svg>
+    `;
+  }
 
-    const worldsOverview = worldsForGrade.map((w) => `
-      <button type="button" class="world-strip-card" data-enter-world="${escapeHtml(w.id)}">
-        <div class="world-strip-top">
-          <span class="world-swatch" style="background-color: ${w.accent};"></span>
-          <strong class="world-strip-name">${escapeHtml(w.name)}</strong>
+  renderAuth() {
+    if (!this.authScreen.querySelector('.menu-viewport')) {
+      this.authScreen.innerHTML = `
+        <div class="menu-viewport" id="menu-viewport">
+          <div class="menu-3d-fallback" aria-hidden="true"></div>
+          <div id="menu-3d-mount" class="menu-3d-bg" aria-hidden="true"></div>
+          <div class="menu-scrim" aria-hidden="true"></div>
+          <div id="menu-ui-overlay" class="menu-overlay"></div>
         </div>
-        <div class="world-strip-title">${escapeHtml(w.worldTitle)}</div>
-        <div class="meta-line tabular-nums">${w.missions.length} desafíos · Explorar</div>
-      </button>
-    `).join('');
+      `;
 
-    this.authScreen.innerHTML = `
-      <div class="auth-layout" id="auth-top">
-        <header class="topbar">
-          <a href="#auth-top" class="brand-wordmark">ICEICRAFT</a>
-          <nav class="topbar-nav" aria-label="Navegación principal">
-            <button type="button" class="nav-link" data-nav-action="worlds">Mundos</button>
-            <button type="button" class="nav-link" data-nav-action="grades">Grados</button>
-            <button type="button" class="nav-link" data-nav-action="guide">Instructivo</button>
-            <button type="button" class="nav-link ${activeTab === 'teacher' ? 'is-active' : ''}" data-nav-action="teacher">Panel Docente</button>
-          </nav>
-          <div class="topbar-actions">
-            <button type="button" class="btn btn-primary" id="btn-quick-demo">Entrar Demo ${escapeHtml(activeGradeObj.name)}</button>
+      const mountEl = this.authScreen.querySelector('#menu-3d-mount');
+      if (mountEl) {
+        try {
+          this.menuScene = new MenuScene3D(mountEl, {
+            onContextLost: () => {
+              this.authScreen.querySelector('#menu-viewport')?.classList.add('is-fallback');
+            }
+          });
+          this.menuScene.start();
+        } catch {
+          this.authScreen.querySelector('#menu-viewport')?.classList.add('is-fallback');
+        }
+      }
+    }
+
+    this.updateMenuOverlay();
+    this.syncMenuBiome();
+  }
+
+  syncMenuBiome() {
+    const worlds = getWorldsForGrade(this.authGradeId);
+    const activeWorld = worlds.find((w) => w.id === this.authWorldId) || worlds[0];
+    if (!activeWorld) return;
+    this.authWorldId = activeWorld.id;
+    if (this.menuScene && activeWorld.biome) {
+      this.menuScene.setBiomePalette({
+        skyColor: activeWorld.biome.skyColor,
+        groundTop: activeWorld.biome.groundTop,
+        water: activeWorld.biome.water,
+        accent: activeWorld.accent
+      });
+    }
+  }
+
+  updateMenuOverlay() {
+    const overlay = this.authScreen.querySelector('#menu-ui-overlay');
+    if (!overlay) return;
+
+    const activeGrades = GRADES.filter((g) => g.active);
+    const activeGradeObj = activeGrades.find((g) => g.id === this.authGradeId) || activeGrades[0];
+    const worldsForGrade = getWorldsForGrade(this.authGradeId);
+    if (!worldsForGrade.some((w) => w.id === this.authWorldId) && worldsForGrade[0]) {
+      this.authWorldId = worldsForGrade[0].id;
+    }
+    const activeWorld = worldsForGrade.find((w) => w.id === this.authWorldId) || worldsForGrade[0];
+    const totalGradeChallenges = worldsForGrade.reduce((sum, w) => sum + w.missions.length, 0);
+    const hasSheets = Boolean(storage.getGasUrl());
+
+    overlay.innerHTML = `
+      <header class="menu-topbar">
+        <div class="menu-topbar-spacer" aria-hidden="true"></div>
+        <div class="menu-topbar-actions">
+          <button type="button" class="menu-btn-ghost-light" id="btn-menu-guide">Instructivo</button>
+          <button type="button" class="menu-btn-teacher" id="btn-menu-teacher">Panel Docente</button>
+        </div>
+      </header>
+
+      <main class="menu-hero">
+        <div class="menu-logo-lockup">
+          ${this.getLogoSvg()}
+          <span class="menu-wordmark">ICEICRAFT</span>
+        </div>
+
+        <h1 class="menu-title">Un mundo en bloques listo para explorar.</h1>
+        <p class="menu-lead">
+          Elige tu grado, recorre biomas curriculares y guarda tu aventura mientras resuelves desafíos.
+        </p>
+
+        <div class="menu-grade-block">
+          <div class="menu-grade-label">Elige tu grado</div>
+          <div class="menu-grade-picker" role="group" aria-label="Seleccionar grado">
+            ${activeGrades.map((g) => `
+              <button
+                type="button"
+                class="menu-grade-btn ${this.authGradeId === g.id ? 'is-active' : ''}"
+                data-auth-grade="${escapeHtml(g.id)}"
+                aria-pressed="${this.authGradeId === g.id ? 'true' : 'false'}"
+                aria-label="${escapeHtml(g.name)}"
+              >
+                ${escapeHtml(g.name.replace(' Grado', ''))}
+              </button>
+            `).join('')}
           </div>
-        </header>
+          <div class="menu-grade-meta tabular-nums">
+            ${escapeHtml(activeGradeObj.name)} · ${escapeHtml(activeGradeObj.cycle)} · ${totalGradeChallenges} desafíos
+          </div>
+        </div>
 
-        <main class="auth-widescreen">
-          <section class="hero-split-16x9" aria-label="Presentación e ingreso">
-            <div class="hero-stage-16x9">
-              <div class="hero-stage-fallback" aria-hidden="true"></div>
-              <img
-                src="./src/assets/images/hero_voxel_oasis_1797520938071.jpg"
-                alt="Paisaje vóxel en bloques con puente de madera, canal de agua y baliza iluminada de ICEICRAFT"
-                class="hero-stage-img"
-                referrerpolicy="no-referrer"
-                onerror="this.style.display='none'"
-              />
-              <div class="hero-stage-scrim" aria-hidden="true"></div>
-              <div class="hero-stage-content">
-                <div class="hero-kicker">Videojuego educativo 3D · Primaria 1.º a 7.º grado · Chromebooks</div>
-                <h1 class="hero-title">Explora mundos en bloques y resuelve desafíos curriculares.</h1>
-                <p class="hero-lead">
-                  Aventura alineada a los Aprendizajes Prioritarios 2026 y PCI institucional en Matemática, Lengua y Ciencias, con pistas graduadas y sin penalización.
-                </p>
-                <div class="hero-stage-actions">
-                  <button type="button" class="btn btn-hero-light" id="btn-auth-guide">Ver instructivo básico</button>
-                  <div class="hero-stats-inline tabular-nums">
-                    <span>7 grados activos</span>
-                    <span aria-hidden="true">·</span>
-                    <span>29 mundos</span>
-                    <span aria-hidden="true">·</span>
-                    <span>290 desafíos</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <div class="menu-cta-row">
+          <button type="button" class="menu-btn-start" id="btn-start-adventure">
+            Comenzar aventura
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14"></path>
+              <path d="m12 5 7 7-7 7"></path>
+            </svg>
+          </button>
+          <button type="button" class="menu-btn-ghost-light" id="btn-new-adventure">Nueva partida</button>
+        </div>
+      </main>
 
-            <section class="auth-card" aria-label="Inicio de sesión">
-              <div class="segmented-control full-width" role="tablist">
-                <button type="button" class="seg-btn ${activeTab === 'student' ? 'is-active' : ''}" data-auth-tab="student">Estudiante</button>
-                <button type="button" class="seg-btn ${activeTab === 'teacher' ? 'is-active' : ''}" data-auth-tab="teacher">Docente</button>
-              </div>
-
-              ${errorMsg ? `<div class="feedback-warn" role="alert">${escapeHtml(errorMsg)}</div>` : ''}
-
-              ${
-                activeTab === 'student'
-                  ? `
-                    <form id="form-student-login" class="stack-form">
-                      <div class="grade-quick-strip" role="group" aria-label="Filtrar acceso rápido por grado">
-                        ${activeGrades.map((g) => `
-                          <button type="button" class="grade-mini-btn ${this.authGradeId === g.id ? 'is-active' : ''}" data-auth-grade="${g.id}" aria-label="${escapeHtml(g.name)}">
-                            ${escapeHtml(g.name.replace(' Grado', ''))}
-                          </button>
-                        `).join('')}
-                      </div>
-
-                      <div class="quick-roster">
-                        <div class="meta-line">Acceso rápido · ${escapeHtml(activeGradeObj.name)} (${escapeHtml(activeGradeObj.cycle)}):</div>
-                        <div class="roster-grid">
-                          ${rosterStudents.slice(0, 4).map((s) => `
-                            <button type="button" class="roster-btn" data-pick-student="${escapeHtml(s.code)}" data-pick-pin="${escapeHtml(s.pinPlainHint || '1234')}">
-                              <strong>${escapeHtml(s.alias)}</strong>
-                              <span class="mono-cell tabular-nums">${escapeHtml(s.code)} · ${escapeHtml(s.section)}</span>
-                            </button>
-                          `).join('')}
-                        </div>
-                      </div>
-
-                      <div class="login-pair-row">
-                        <label>
-                          <span>Código escolar</span>
-                          <input type="text" id="login-st-code" class="text-input mono-cell" placeholder="Ej. EST-1A-01" value="${escapeHtml(rosterStudents[0]?.code || 'EST-1A-01')}" required />
-                        </label>
-                        <label>
-                          <span>PIN (4 dígitos)</span>
-                          <input type="password" id="login-st-pin" class="text-input tabular-nums" placeholder="1234" value="${escapeHtml(rosterStudents[0]?.pinPlainHint || '1234')}" required />
-                        </label>
-                      </div>
-
-                      <button type="submit" class="btn btn-primary btn-lg">Ingresar a la aventura 3D</button>
-                      <p class="muted-note">Protección de datos: sin correo, teléfono ni datos personales sensibles.</p>
-                    </form>
-                  `
-                  : `
-                    <form id="form-teacher-login" class="stack-form">
-                      <p class="lead-note">Accede al Panel de Control Docente para ver el avance de 1.º a 7.º grado, habilitar misiones y vincular Google Sheets.</p>
-                      <label>
-                        <span>PIN de Docente</span>
-                        <input type="password" id="login-tc-pin" class="text-input" placeholder="Ingresa el PIN docente" required />
-                      </label>
-                      <button type="submit" class="btn btn-primary btn-lg">Abrir Panel Docente</button>
-                      <p class="muted-note">PIN inicial de demostración: <code class="tabular-nums">2026</code> (puedes cambiarlo dentro del panel).</p>
-                    </form>
-                  `
-              }
-            </section>
-          </section>
-
-          <section id="curriculum-strip" class="curriculum-strip" aria-label="Explorador curricular por grado">
-            <div class="curriculum-strip-head">
-              <div>
-                <h2 class="section-subtitle" style="margin: 0;">Mundos curriculares disponibles</h2>
-                <div class="meta-line tabular-nums">
-                  ${escapeHtml(activeGradeObj.name)} · ${escapeHtml(activeGradeObj.cycle)} · ${worldsForGrade.length} áreas · ${totalGradeChallenges} desafíos
-                </div>
-              </div>
-              <div class="segmented-control grade-strip-tabs" role="tablist" aria-label="Seleccionar grado curricular">
-                ${activeGrades.map((g) => `
-                  <button type="button" class="seg-btn ${this.authGradeId === g.id ? 'is-active' : ''}" data-auth-grade="${g.id}">
-                    ${escapeHtml(g.name)}
-                  </button>
-                `).join('')}
-              </div>
-            </div>
-
-            <div class="worlds-strip-grid">
-              ${worldsOverview}
-            </div>
-          </section>
-        </main>
-      </div>
+      <footer class="menu-bottom-bar">
+        <div class="menu-worlds-bar" role="group" aria-label="Previsualizar mundo">
+          ${worldsForGrade.map((w) => `
+            <button
+              type="button"
+              class="menu-world-chip ${this.authWorldId === w.id ? 'is-active' : ''}"
+              data-preview-world="${escapeHtml(w.id)}"
+              aria-pressed="${this.authWorldId === w.id ? 'true' : 'false'}"
+            >
+              <span class="menu-world-dot" style="background-color: ${escapeHtml(w.accent)};"></span>
+              <span>${escapeHtml(w.name)}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="menu-save-note" title="${activeWorld ? escapeHtml(activeWorld.worldTitle) : ''}">
+          ${hasSheets ? 'Guardado en Google Sheets' : 'Guardado local'}
+        </div>
+      </footer>
     `;
 
-    this.authScreen.querySelector('#btn-quick-demo')?.addEventListener('click', async () => {
-      const res = await storage.loginDemoStudent(this.authGradeId);
-      if (res.ok) {
-        this.session = res.session;
-        this.activeGradeId = res.student.gradeId || this.authGradeId;
-        this.activeWorldId = 'matematica';
-        this.showGame();
-      }
-    });
-
-    this.authScreen.querySelectorAll('[data-enter-world]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const targetWorld = btn.getAttribute('data-enter-world') || 'matematica';
-        const res = await storage.loginDemoStudent(this.authGradeId);
-        if (res.ok) {
-          this.session = res.session;
-          this.activeGradeId = res.student.gradeId || this.authGradeId;
-          this.activeWorldId = targetWorld;
-          this.showGame();
-        }
-      });
-    });
-
-    this.authScreen.querySelectorAll('[data-nav-action]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const action = btn.getAttribute('data-nav-action');
-        if (action === 'worlds' || action === 'grades') {
-          this.authScreen.querySelector('#curriculum-strip')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        } else if (action === 'guide') {
-          this.guide.open('student');
-        } else if (action === 'teacher') {
-          this.renderAuth('teacher');
-          setTimeout(() => this.authScreen.querySelector('#login-tc-pin')?.focus(), 0);
-        }
-      });
-    });
-
-    this.authScreen.querySelector('#btn-auth-guide')?.addEventListener('click', () => {
+    overlay.querySelector('#btn-menu-guide')?.addEventListener('click', () => {
       this.guide.open('student');
     });
 
-    this.authScreen.querySelectorAll('[data-auth-grade]').forEach((btn) => {
+    overlay.querySelector('#btn-menu-teacher')?.addEventListener('click', () => {
+      this.openTeacherLoginModal();
+    });
+
+    overlay.querySelector('#btn-start-adventure')?.addEventListener('click', () => {
+      this.openStudentLoginModal('code');
+    });
+
+    overlay.querySelector('#btn-new-adventure')?.addEventListener('click', () => {
+      this.openStudentLoginModal('new');
+    });
+
+    overlay.querySelectorAll('[data-auth-grade]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.authGradeId = btn.getAttribute('data-auth-grade');
-        this.renderAuth(activeTab);
+        const nextGrade = btn.getAttribute('data-auth-grade');
+        if (!nextGrade || nextGrade === this.authGradeId) return;
+        this.authGradeId = nextGrade;
+        const nextWorlds = getWorldsForGrade(this.authGradeId);
+        if (!nextWorlds.some((w) => w.id === this.authWorldId) && nextWorlds[0]) {
+          this.authWorldId = nextWorlds[0].id;
+        }
+        this.updateMenuOverlay();
+        this.syncMenuBiome();
       });
     });
 
-    this.authScreen.querySelectorAll('[data-auth-tab]').forEach((btn) => {
+    overlay.querySelectorAll('[data-preview-world]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.renderAuth(btn.getAttribute('data-auth-tab'));
+        const wid = btn.getAttribute('data-preview-world');
+        if (!wid) return;
+        this.authWorldId = wid;
+        overlay.querySelectorAll('[data-preview-world]').forEach((el) => {
+          const active = el.getAttribute('data-preview-world') === wid;
+          el.classList.toggle('is-active', active);
+          el.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        this.syncMenuBiome();
+      });
+    });
+  }
+
+  suggestNewStudentCode(gradeId) {
+    const num = String(gradeId || '1ro').replace(/\D/g, '') || '1';
+    const existing = storage.getStudents().filter((s) => (s.gradeId || '7mo') === gradeId).length;
+    return `EST-${num}A-${String(existing + 1).padStart(2, '0')}`;
+  }
+
+  openStudentLoginModal(initialTab = 'code', errorMsg = '') {
+    const activeGrades = GRADES.filter((g) => g.active);
+    const activeGradeObj = activeGrades.find((g) => g.id === this.authGradeId) || activeGrades[0];
+    const worlds = getWorldsForGrade(this.authGradeId);
+    const activeWorld = worlds.find((w) => w.id === this.authWorldId) || worlds[0];
+    const allStudents = storage.getStudents();
+    const gradeStudents = allStudents.filter((s) => (s.gradeId || '7mo') === this.authGradeId);
+    const rosterStudents = gradeStudents.length > 0 ? gradeStudents : allStudents;
+    const hasSheets = Boolean(storage.getGasUrl());
+    const suggestedCode = this.suggestNewStudentCode(this.authGradeId);
+    const defaultSec = `${activeGradeObj.name.replace(' Grado', '')} A`;
+
+    this.modalRoot.innerHTML = `
+      <div class="modal-backdrop" data-close-modal="1"></div>
+      <div class="modal-dialog modal-sm menu-login-dialog" role="dialog" aria-modal="true" aria-labelledby="student-login-title">
+        <div class="modal-header">
+          <div>
+            <div class="meta-line">${escapeHtml(activeGradeObj.name)} · ${escapeHtml(activeWorld?.name || 'Matemática')}</div>
+            <h2 id="student-login-title" class="modal-title">${initialTab === 'new' ? 'Crear nueva partida' : 'Ingresar a tu partida'}</h2>
+          </div>
+          <button type="button" class="btn btn-ghost" data-close-modal="1">Cerrar</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="segmented-control full-width" role="tablist">
+            <button type="button" class="seg-btn ${initialTab === 'code' ? 'is-active' : ''}" data-login-tab="code">Tengo código</button>
+            <button type="button" class="seg-btn ${initialTab === 'new' ? 'is-active' : ''}" data-login-tab="new">Nueva partida</button>
+          </div>
+
+          ${errorMsg ? `<div class="feedback-warn" role="alert">${escapeHtml(errorMsg)}</div>` : ''}
+
+          ${
+            initialTab === 'code'
+              ? `
+                <form id="form-modal-student-login" class="stack-form">
+                  ${rosterStudents.length > 0 ? `
+                    <div class="quick-roster">
+                      <div class="meta-line">Acceso rápido · ${escapeHtml(activeGradeObj.name)}:</div>
+                      <div class="roster-grid">
+                        ${rosterStudents.slice(0, 4).map((s) => `
+                          <button type="button" class="roster-btn" data-pick-student="${escapeHtml(s.code)}" data-pick-pin="${escapeHtml(s.pinPlainHint || '1234')}">
+                            <strong>${escapeHtml(s.alias)}</strong>
+                            <span class="mono-cell tabular-nums">${escapeHtml(s.code)}</span>
+                          </button>
+                        `).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+
+                  <div class="login-pair-row">
+                    <label>
+                      <span>Código escolar</span>
+                      <input type="text" id="modal-st-code" class="text-input mono-cell" placeholder="Ej. EST-1A-01" value="${escapeHtml(rosterStudents[0]?.code || 'EST-1A-01')}" required />
+                    </label>
+                    <label>
+                      <span>PIN (4 dígitos)</span>
+                      <input type="password" id="modal-st-pin" class="text-input tabular-nums" placeholder="1234" value="${escapeHtml(rosterStudents[0]?.pinPlainHint || '1234')}" required />
+                    </label>
+                  </div>
+
+                  <button type="submit" class="btn btn-primary btn-lg" id="btn-submit-student-login">Entrar al mundo</button>
+                  <button type="button" class="btn btn-secondary btn-lg" id="btn-modal-demo">Explorar en modo demo</button>
+                </form>
+              `
+              : `
+                <form id="form-modal-new-student" class="stack-form">
+                  <label>
+                    <span>Nombre corto o apodo</span>
+                    <input type="text" id="new-st-alias" class="text-input" placeholder="Ej. Valentina M." maxlength="36" required />
+                  </label>
+
+                  <div class="login-pair-row">
+                    <label>
+                      <span>Código escolar</span>
+                      <input type="text" id="new-st-code" class="text-input mono-cell" value="${escapeHtml(suggestedCode)}" maxlength="20" required />
+                    </label>
+                    <label>
+                      <span>Sección</span>
+                      <input type="text" id="new-st-section" class="text-input" value="${escapeHtml(defaultSec)}" maxlength="12" required />
+                    </label>
+                  </div>
+
+                  <div class="login-pair-row">
+                    <label>
+                      <span>Grado</span>
+                      <select id="new-st-grade" class="text-select">
+                        ${activeGrades.map((g) => `<option value="${escapeHtml(g.id)}" ${g.id === this.authGradeId ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('')}
+                      </select>
+                    </label>
+                    <label>
+                      <span>PIN (4+ dígitos)</span>
+                      <input type="password" id="new-st-pin" class="text-input tabular-nums" placeholder="Ej. 1234" minlength="4" required />
+                    </label>
+                  </div>
+
+                  <button type="submit" class="btn btn-primary btn-lg" id="btn-submit-new-student">Crear y comenzar aventura</button>
+                </form>
+              `
+          }
+
+          <p class="muted-note menu-modal-sync-note">
+            ${hasSheets
+              ? 'Tu avance se sincroniza automáticamente con Google Sheets.'
+              : 'Modo local activo: tu avance se guarda en este dispositivo.'}
+          </p>
+        </div>
+      </div>
+    `;
+
+    this.modalRoot.classList.remove('hidden');
+
+    this.modalRoot.querySelectorAll('[data-close-modal]').forEach((el) => {
+      el.addEventListener('click', () => this.challenges.close());
+    });
+
+    this.modalRoot.querySelectorAll('[data-login-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.openStudentLoginModal(btn.getAttribute('data-login-tab'));
       });
     });
 
-    this.authScreen.querySelectorAll('[data-pick-student]').forEach((btn) => {
+    this.modalRoot.querySelectorAll('[data-pick-student]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const codeInput = this.authScreen.querySelector('#login-st-code');
-        const pinInput = this.authScreen.querySelector('#login-st-pin');
-        if (codeInput) codeInput.value = btn.getAttribute('data-pick-student');
+        const codeInput = this.modalRoot.querySelector('#modal-st-code');
+        const pinInput = this.modalRoot.querySelector('#modal-st-pin');
+        if (codeInput) codeInput.value = btn.getAttribute('data-pick-student') || '';
         if (pinInput) pinInput.value = btn.getAttribute('data-pick-pin') || '1234';
       });
     });
 
-    this.authScreen.querySelector('#form-student-login')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const code = this.authScreen.querySelector('#login-st-code').value;
-      const pin = this.authScreen.querySelector('#login-st-pin').value;
-      const res = await storage.loginStudent(code, pin);
-      if (!res.ok) {
-        this.renderAuth('student', res.error);
-        return;
+    this.modalRoot.querySelector('#btn-modal-demo')?.addEventListener('click', async () => {
+      const res = await storage.loginDemoStudent(this.authGradeId);
+      if (res.ok) {
+        this.challenges.close();
+        this.session = res.session;
+        this.activeGradeId = res.student.gradeId || this.authGradeId;
+        this.activeWorldId = this.authWorldId || 'matematica';
+        this.showGame();
+        this.showHudNotice('Modo demo activo.');
       }
-      this.session = res.session;
-      this.activeGradeId = res.student.gradeId || '7mo';
-      this.activeWorldId = res.student.lastArea || 'matematica';
-      this.showGame();
     });
 
-    this.authScreen.querySelector('#form-teacher-login')?.addEventListener('submit', async (e) => {
+    this.modalRoot.querySelector('#form-modal-student-login')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const pin = this.authScreen.querySelector('#login-tc-pin').value;
-      const res = await storage.loginTeacher(pin);
+      const submitBtn = this.modalRoot.querySelector('#btn-submit-student-login');
+      const code = this.modalRoot.querySelector('#modal-st-code')?.value || '';
+      const pin = this.modalRoot.querySelector('#modal-st-pin')?.value || '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Ingresando...';
+      }
+      const res = await storage.loginStudent(code, pin);
       if (!res.ok) {
-        this.renderAuth('teacher', res.error);
+        this.openStudentLoginModal('code', res.error);
         return;
       }
+      this.challenges.close();
+      this.session = res.session;
+      this.activeGradeId = res.student.gradeId || this.authGradeId;
+      this.activeWorldId = this.authWorldId || res.student.lastArea || 'matematica';
+      this.showGame();
+      if (res.syncedFromSheets) {
+        this.showHudNotice('Partida recuperada desde Google Sheets.');
+      }
+    });
+
+    this.modalRoot.querySelector('#form-modal-new-student')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const submitBtn = this.modalRoot.querySelector('#btn-submit-new-student');
+      const alias = this.modalRoot.querySelector('#new-st-alias')?.value || '';
+      const code = this.modalRoot.querySelector('#new-st-code')?.value || '';
+      const section = this.modalRoot.querySelector('#new-st-section')?.value || defaultSec;
+      const gradeId = this.modalRoot.querySelector('#new-st-grade')?.value || this.authGradeId;
+      const pin = this.modalRoot.querySelector('#new-st-pin')?.value || '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Creando partida...';
+      }
+      const res = await storage.registerStudentAndLogin({ code, alias, section, gradeId, pin });
+      if (!res.ok) {
+        this.openStudentLoginModal('new', res.error);
+        return;
+      }
+      this.challenges.close();
+      this.session = res.session;
+      this.authGradeId = gradeId;
+      this.activeGradeId = gradeId;
+      this.activeWorldId = this.authWorldId || 'matematica';
+      this.showGame();
+      this.showHudNotice(
+        storage.getGasUrl()
+          ? 'Partida creada y sincronizada con Google Sheets.'
+          : 'Partida creada en este dispositivo.'
+      );
+    });
+
+    setTimeout(() => {
+      const target = initialTab === 'new'
+        ? this.modalRoot.querySelector('#new-st-alias')
+        : this.modalRoot.querySelector('#modal-st-code');
+      target?.focus();
+    }, 0);
+  }
+
+  openTeacherLoginModal(errorMsg = '') {
+    this.modalRoot.innerHTML = `
+      <div class="modal-backdrop" data-close-modal="1"></div>
+      <div class="modal-dialog modal-sm" role="dialog" aria-modal="true" aria-labelledby="teacher-login-title">
+        <div class="modal-header">
+          <div>
+            <div class="meta-line">Acceso administrativo</div>
+            <h2 id="teacher-login-title" class="modal-title">Panel Docente</h2>
+          </div>
+          <button type="button" class="btn btn-ghost" data-close-modal="1">Cerrar</button>
+        </div>
+        <div class="modal-body">
+          ${errorMsg ? `<div class="feedback-warn" role="alert">${escapeHtml(errorMsg)}</div>` : ''}
+          <form id="form-modal-teacher-login" class="stack-form">
+            <p class="lead-note">Revisa el avance por grado, edita consignas y administra la conexión con Google Sheets.</p>
+            <label>
+              <span>PIN de Docente</span>
+              <input type="password" id="modal-tc-pin" class="text-input tabular-nums" placeholder="Ingresa el PIN docente" required />
+            </label>
+            <button type="submit" class="btn btn-primary btn-lg" id="btn-submit-teacher-login">Abrir Panel Docente</button>
+            <p class="muted-note">PIN inicial de demostración: <code class="tabular-nums">2026</code></p>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.modalRoot.classList.remove('hidden');
+
+    this.modalRoot.querySelectorAll('[data-close-modal]').forEach((el) => {
+      el.addEventListener('click', () => this.challenges.close());
+    });
+
+    this.modalRoot.querySelector('#form-modal-teacher-login')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const submitBtn = this.modalRoot.querySelector('#btn-submit-teacher-login');
+      const pin = this.modalRoot.querySelector('#modal-tc-pin')?.value || '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Verificando...';
+      }
+      const res = await storage.loginTeacher(pin);
+      if (!res.ok) {
+        this.openTeacherLoginModal(res.error);
+        return;
+      }
+      this.challenges.close();
       this.session = res.session;
       this.showTeacherPanel();
     });
+
+    setTimeout(() => this.modalRoot.querySelector('#modal-tc-pin')?.focus(), 0);
   }
 
   showTeacherPanel() {
+    this.destroyMenuScene();
     this.destroyEngine();
     this.authScreen.classList.add('hidden');
     this.gameScreen.classList.add('hidden');
@@ -343,6 +572,7 @@ class IceicraftApp {
   }
 
   showGame() {
+    this.destroyMenuScene();
     this.authScreen.classList.add('hidden');
     this.teacherScreen.classList.add('hidden');
     this.gameScreen.classList.remove('hidden');
@@ -539,6 +769,16 @@ class IceicraftApp {
 
     document.getElementById('btn-open-workbench')?.addEventListener('click', () => this.handleWorkbenchInteract());
     document.getElementById('btn-open-missions')?.addEventListener('click', () => this.openWorldMissionMap());
+    document.getElementById('btn-save-game')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (!this.session?.code) return;
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      const res = await storage.saveStudentGameNow(this.session.code);
+      btn.disabled = false;
+      btn.textContent = 'Guardar partida';
+      this.showHudNotice(res.message, !res.ok);
+    });
     document.getElementById('btn-open-guide')?.addEventListener('click', () => this.guide.open('student'));
     document.getElementById('btn-logout-student')?.addEventListener('click', () => {
       storage.logout();
@@ -674,6 +914,25 @@ class IceicraftApp {
         if (m) this.handleBeaconInteract(m);
       });
     });
+  }
+
+  showHudNotice(message, isWarn = false) {
+    const el = document.getElementById('hud-toast');
+    if (!el || !message) return;
+    el.textContent = message;
+    el.classList.toggle('is-warn', Boolean(isWarn));
+    el.classList.remove('hidden');
+    clearTimeout(this._hudToastTimer);
+    this._hudToastTimer = window.setTimeout(() => {
+      el.classList.add('hidden');
+    }, 3600);
+  }
+
+  destroyMenuScene() {
+    if (this.menuScene) {
+      this.menuScene.dispose();
+      this.menuScene = null;
+    }
   }
 
   destroyEngine() {

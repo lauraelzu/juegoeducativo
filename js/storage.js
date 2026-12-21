@@ -418,20 +418,165 @@ class StorageManager {
     this.pushToGas('updateMissionConfig', { missionId, enabled: Boolean(enabled) });
   }
 
+  mergeRemoteStudent(rs, fallbackPinHash = '') {
+    if (!rs?.code) return null;
+    const cleanCode = String(rs.code).trim().toUpperCase();
+    const secStr = String(rs.section || '');
+    const inferredGrade = rs.gradeId || (
+      secStr.startsWith('1') ? '1ro'
+        : secStr.startsWith('2') ? '2do'
+          : secStr.startsWith('3') ? '3ro'
+            : secStr.startsWith('4') ? '4to'
+              : secStr.startsWith('5') ? '5to'
+                : secStr.startsWith('6') ? '6to' : '7mo'
+    );
+    const defaultSecMap = { '1ro': '1.º A', '2do': '2.º A', '3ro': '3.º A', '4to': '4.º A', '5to': '5.º A', '6to': '6.º A', '7mo': '7.º A' };
+    let local = this.getStudentByCode(cleanCode);
+    if (!local) {
+      local = {
+        code: cleanCode,
+        alias: rs.alias || cleanCode,
+        section: rs.section || defaultSecMap[inferredGrade] || '7.º A',
+        gradeId: inferredGrade,
+        pinHash: rs.pinHash || fallbackPinHash,
+        xp: Number(rs.xp) || 0,
+        missions: rs.missions && typeof rs.missions === 'object' ? rs.missions : {},
+        tools: rs.tools && typeof rs.tools === 'object' ? rs.tools : {},
+        inventory: {},
+        lastArea: rs.lastArea || 'matematica',
+        lastActive: rs.lastActive || new Date().toISOString()
+      };
+      this.store.students.push(local);
+    } else {
+      local.alias = rs.alias || local.alias;
+      local.section = rs.section || local.section;
+      local.gradeId = rs.gradeId || local.gradeId || inferredGrade;
+      if (rs.pinHash) local.pinHash = rs.pinHash;
+      if ((Number(rs.xp) || 0) >= (Number(local.xp) || 0)) {
+        local.xp = Number(rs.xp) || 0;
+        local.missions = { ...(local.missions || {}), ...(rs.missions || {}) };
+        local.tools = { ...(local.tools || {}), ...(rs.tools || {}) };
+        local.lastArea = rs.lastArea || local.lastArea || 'matematica';
+      }
+      local.lastActive = rs.lastActive || local.lastActive;
+    }
+    this.saveStore();
+    return local;
+  }
+
   async loginStudent(code, pin) {
     await this.readyPromise;
     const cleanCode = String(code || '').trim().toUpperCase();
-    const st = this.getStudentByCode(cleanCode);
-    if (!st) {
-      return { ok: false, error: 'Código de estudiante no encontrado. Verifica con tu docente.' };
+    const cleanPin = String(pin || '').trim();
+    if (!cleanCode || !cleanPin) {
+      return { ok: false, error: 'Completa tu código escolar y PIN para continuar.' };
     }
-    const hash = await sha256Hex(`icei:est:${String(pin || '').trim()}`);
-    if (hash !== st.pinHash) {
+    const hash = await sha256Hex(`icei:est:${cleanPin}`);
+    let st = this.getStudentByCode(cleanCode);
+    let syncedFromSheets = false;
+
+    // Si hay Google Apps Script conectado, intentamos recuperar la partida guardada en Sheets
+    if (this.getGasUrl()) {
+      const remote = await this.callGas('loginStudent', { code: cleanCode, pinHash: hash });
+      if (remote?.ok && remote.student) {
+        st = this.mergeRemoteStudent(remote.student, hash);
+        syncedFromSheets = true;
+      } else if (remote && remote.ok === false && remote.error === 'PIN incorrecto.') {
+        return { ok: false, error: 'PIN incorrecto. Verifica tus 4 dígitos con tu docente.' };
+      }
+    }
+
+    if (!st) {
+      return { ok: false, error: 'Código no encontrado. Usa "Nueva partida" o consulta a tu docente.' };
+    }
+    if (st.pinHash && hash !== st.pinHash) {
       return { ok: false, error: 'PIN incorrecto. Intenta nuevamente.' };
     }
-    const session = { role: 'student', code: st.code, alias: st.alias, section: st.section, gradeId: st.gradeId };
+
+    const session = {
+      role: 'student',
+      code: st.code,
+      alias: st.alias,
+      section: st.section,
+      gradeId: st.gradeId || '1ro',
+      syncedFromSheets
+    };
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    return { ok: true, session, student: st, syncedFromSheets };
+  }
+
+  async registerStudentAndLogin({ code, alias, section, gradeId = '1ro', pin }) {
+    await this.readyPromise;
+    const cleanCode = String(code || '').trim().toUpperCase();
+    const cleanAlias = String(alias || '').trim();
+    const cleanPin = String(pin || '').trim();
+    if (!cleanCode || !cleanAlias || cleanPin.length < 4) {
+      return { ok: false, error: 'Completa código escolar, nombre corto y un PIN de al menos 4 dígitos.' };
+    }
+    const existing = this.getStudentByCode(cleanCode);
+    if (existing) {
+      return { ok: false, error: `El código ${cleanCode} ya existe. Ingresa desde la pestaña "Tengo código".` };
+    }
+    const res = await this.upsertStudent({
+      code: cleanCode,
+      alias: cleanAlias,
+      section,
+      gradeId,
+      pin: cleanPin
+    });
+    if (!res.ok) return res;
+    const st = this.getStudentByCode(cleanCode);
+    const session = {
+      role: 'student',
+      code: st.code,
+      alias: st.alias,
+      section: st.section,
+      gradeId: st.gradeId || gradeId,
+      syncedFromSheets: Boolean(this.getGasUrl())
+    };
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
     return { ok: true, session, student: st };
+  }
+
+  async saveStudentGameNow(studentCode) {
+    const st = this.getStudentByCode(studentCode);
+    if (!st) return { ok: false, message: 'No se encontró una partida activa para guardar.' };
+    st.lastActive = new Date().toISOString();
+    this.saveStore();
+    if (!this.getGasUrl()) {
+      return { ok: true, localOnly: true, message: 'Partida guardada en este equipo (Google Sheets sin configurar).' };
+    }
+    const res = await this.callGas('saveProgress', {
+      code: st.code,
+      alias: st.alias,
+      section: st.section,
+      gradeId: st.gradeId || '7mo',
+      xp: st.xp || 0,
+      lastArea: st.lastArea || 'matematica',
+      tools: st.tools || {},
+      missions: st.missions || {}
+    });
+    if (res?.ok) {
+      this.store.lastSyncAt = new Date().toISOString();
+      this.saveStore();
+      return { ok: true, message: 'Partida guardada en Google Sheets.' };
+    }
+    this.store.pendingQueue.push({
+      action: 'saveProgress',
+      payload: {
+        code: st.code,
+        alias: st.alias,
+        section: st.section,
+        gradeId: st.gradeId || '7mo',
+        xp: st.xp || 0,
+        lastArea: st.lastArea || 'matematica',
+        tools: st.tools || {},
+        missions: st.missions || {}
+      },
+      ts: Date.now()
+    });
+    this.saveStore();
+    return { ok: false, message: 'Sin conexión ahora: se guardó localmente y se enviará al reconectar.' };
   }
 
   async loginDemoStudent(gradeId = '7mo') {
@@ -561,6 +706,9 @@ class StorageManager {
     this.saveStore();
     this.pushToGas('saveProgress', {
       code: st.code,
+      alias: st.alias,
+      section: st.section,
+      gradeId: st.gradeId || '7mo',
       xp: st.xp,
       lastArea: st.lastArea,
       tools: st.tools,

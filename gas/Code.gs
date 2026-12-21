@@ -196,6 +196,13 @@ function doGet(e) {
     });
   }
 
+  if (action === 'getStudent') {
+    const code = String((e && e.parameter && e.parameter.code) || '').trim().toUpperCase();
+    const found = findStudentRow_(env.stSheet, code);
+    if (!found) return jsonOut_({ ok: false, error: 'Estudiante no encontrado' });
+    return jsonOut_({ ok: true, student: found });
+  }
+
   return jsonOut_({ ok: false, error: 'Acción GET desconocida' });
 }
 
@@ -233,6 +240,18 @@ function doPost(e) {
     }
     setTeacherConfigValue_(env.tcSheet, 'CONSIGNAS_SHEET_ID', id);
     return jsonOut_({ ok: true, consignasSheetId: id });
+  }
+
+  if (action === 'loginStudent') {
+    const code = String(payload.code || '').trim().toUpperCase();
+    const found = findStudentRow_(env.stSheet, code);
+    if (!found) {
+      return jsonOut_({ ok: false, error: 'Código no encontrado en Google Sheets.' });
+    }
+    if (found.pinHash && payload.pinHash && found.pinHash !== payload.pinHash) {
+      return jsonOut_({ ok: false, error: 'PIN incorrecto.' });
+    }
+    return jsonOut_({ ok: true, student: found });
   }
 
   if (action === 'upsertStudent') {
@@ -461,6 +480,33 @@ function readConsignas_(env, gradeFilter, areaFilter) {
     }
   }
   return result;
+}
+
+function findStudentRow_(stSheet, code) {
+  if (!code) return null;
+  const rows = stSheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (String(r[0]).trim().toUpperCase() === code) {
+      let tools = {};
+      let missions = {};
+      try { tools = JSON.parse(r[6] || '{}'); } catch (e) {}
+      try { missions = JSON.parse(r[7] || '{}'); } catch (e) {}
+      return {
+        code: String(r[0]),
+        alias: String(r[1]),
+        section: String(r[2]),
+        pinHash: String(r[3]),
+        xp: Number(r[4] || 0),
+        lastArea: String(r[5] || 'matematica'),
+        tools: tools,
+        missions: missions,
+        lastActive: String(r[8] || ''),
+        gradeId: String(r[9] || '')
+      };
+    }
+  }
+  return null;
 }
 
 function upsertStudentRow_(stSheet, payload) {
