@@ -112,6 +112,8 @@ export class VoxelWorldEngine {
     this.disposed = false;
 
     this.worldData = null;
+    this.worldState = { missions: {}, tools: {}, inventory: {}, isMissionEnabled: () => true };
+    this.workbenchEntry = null;
     this.blocks = new Map(); // key "x,y,z" -> { x, y, z, type, userPlaced }
     this.instancedGroups = new Map();
     this.textures = [];
@@ -301,23 +303,42 @@ export class VoxelWorldEngine {
     armR.position.set(0.38, 0.96, 0);
     armR.castShadow = true;
 
-    // Held mini pickaxe/tool accent on right hand
+    // Held mini pickaxe/tool accent on right hand (upgrades visually as tools are crafted)
+    const toolHandleMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75 });
     const toolHandle = new THREE.Mesh(
       new THREE.BoxGeometry(0.08, 0.36, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75 })
+      toolHandleMat
     );
     toolHandle.position.set(0.38, 0.72, 0.2);
     toolHandle.rotation.x = Math.PI / 3;
 
+    const toolHeadMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.38,
+      metalness: 0.6,
+      emissive: 0x000000,
+      emissiveIntensity: 0
+    });
     const toolHead = new THREE.Mesh(
       new THREE.BoxGeometry(0.28, 0.09, 0.09),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25, metalness: 0.75 })
+      toolHeadMat
     );
     toolHead.position.set(0.38, 0.65, 0.36);
 
-    group.add(legL, legR, torso, backpack, head, visor, cap, armL, armR, toolHandle, toolHead);
+    const toolGemMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.9,
+      roughness: 0.15,
+      metalness: 0.4
+    });
+    const toolGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), toolGemMat);
+    toolGem.position.set(0.38, 0.73, 0.42);
+    toolGem.visible = false;
+
+    group.add(legL, legR, torso, backpack, head, visor, cap, armL, armR, toolHandle, toolHead, toolGem);
     this.player.group = group;
-    this.player.parts = { legL, legR, armL, armR };
+    this.player.parts = { legL, legR, armL, armR, toolHandle, toolHead, toolHeadMat, toolGem, toolGemMat };
     this.scene.add(group);
   }
 
@@ -338,6 +359,7 @@ export class VoxelWorldEngine {
     this.propColliders = [];
     this.blueprintSlots = [];
     this.raycastTargets = [];
+    this.workbenchEntry = null;
   }
 
   keyOf(x, y, z) {
@@ -356,9 +378,21 @@ export class VoxelWorldEngine {
     return 1;
   }
 
-  loadWorld(worldDef, missionProgress = {}) {
+  loadWorld(worldDef, progressOrMissions = {}) {
     this.clearWorld();
     this.worldData = worldDef;
+    const isRichState = progressOrMissions && (
+      'missions' in progressOrMissions ||
+      'tools' in progressOrMissions ||
+      'inventory' in progressOrMissions
+    );
+    const missionProgress = isRichState ? (progressOrMissions.missions || {}) : (progressOrMissions || {});
+    const toolsState = isRichState ? (progressOrMissions.tools || {}) : {};
+    const inventoryState = isRichState ? (progressOrMissions.inventory || {}) : {};
+    const isMissionEnabled = isRichState && typeof progressOrMissions.missionEnabledFn === 'function'
+      ? progressOrMissions.missionEnabledFn
+      : () => true;
+    this.worldState = { missions: missionProgress, tools: toolsState, inventory: inventoryState, isMissionEnabled };
     const biome = worldDef.biome;
 
     this.scene.background = new THREE.Color(biome.skyColor);
@@ -487,15 +521,20 @@ export class VoxelWorldEngine {
     // 3. Build culled InstancedMeshes
     this.rebuildTerrainInstances();
 
-    // 4. Add Crafting Workbench near spawn (0, y, 1)
-    this.addWorkbench(0, 1);
+    // 4. Add Crafting Workbench near spawn (0, y, 1) with visual tool pedestals
+    this.addWorkbench(0, 1, toolsState);
 
-    // 5. Add Clue Chests & Challenge Beacons from missions
+    // 5. Add Clue Chests, Buildable Blueprints & Challenge Beacons from missions
     for (const mission of worldDef.missions) {
       const solved = Boolean(missionProgress[mission.id]?.completed);
+      if (mission.requiresVoxelBuild) {
+        this.createBridgeBlueprint(mission.id, solved);
+      }
+
       if (mission.chestPositions) {
         mission.chestPositions.forEach((ch, idx) => {
           const cy = this.getSurfaceY(ch.x, ch.z);
+          const alreadyCollected = solved || (inventoryState[ch.itemId] || 0) > 0;
           this.addChest({
             id: `${mission.id}_chest_${idx}`,
             missionId: mission.id,
@@ -504,7 +543,8 @@ export class VoxelWorldEngine {
             z: ch.z,
             itemId: ch.itemId,
             label: ch.label,
-            clue: ch.clue
+            clue: ch.clue,
+            collected: alreadyCollected
           });
         });
       }
@@ -520,12 +560,9 @@ export class VoxelWorldEngine {
           solved
         });
       }
-
-      // 6. Buildable voxel bridge blueprint for Matemática M2
-      if (mission.requiresVoxelBuild) {
-        this.createBridgeBlueprint(mission.id, solved);
-      }
     }
+
+    this.syncProgress(this.worldState);
 
     // Reset player on central plaza
     const spawnY = this.getSurfaceY(0, 4) + 1.1;
@@ -626,7 +663,7 @@ export class VoxelWorldEngine {
     });
   }
 
-  addWorkbench(x, z) {
+  addWorkbench(x, z, toolsState = {}) {
     const y = this.getSurfaceY(x, z) + 0.5;
     const g = new THREE.Group();
     g.position.set(x, y, z);
@@ -652,31 +689,80 @@ export class VoxelWorldEngine {
         roughness: 0.15,
         metalness: 0.5,
         emissive: 0x0284c7,
-        emissiveIntensity: 0.5
+        emissiveIntensity: 0.55
       })
     );
-    gem.position.set(0.22, 1.38, -0.15);
+    gem.position.set(0.22, 1.42, -0.15);
+
+    // Subtle cyan ground halo around workbench
+    const groundHaloGeo = new THREE.RingGeometry(0.86, 1.0, 28);
+    groundHaloGeo.rotateX(-Math.PI / 2);
+    const groundHalo = new THREE.Mesh(
+      groundHaloGeo,
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.42, depthWrite: false })
+    );
+    groundHalo.position.y = 0.03;
+
+    // Floating semicircle rack displaying built vs pending world tools
+    const toolDefs = Object.values(this.worldData?.toolCatalog || {});
+    const toolDisplays = [];
+    const palette = [0x38bdf8, 0xfbbf24, 0x34d399, 0xa78bfa, 0xfb923c, 0x2dd4bf];
+    const displayGeo = new THREE.OctahedronGeometry(0.11, 0);
+    this.geometries.push(groundHaloGeo, displayGeo);
+
+    toolDefs.forEach((td, idx) => {
+      const count = toolDefs.length;
+      const span = Math.min(Math.PI * 0.95, Math.max(0.7, (count - 1) * 0.42));
+      const angle = count === 1 ? 0 : -span / 2 + (idx / (count - 1)) * span;
+      const radius = 0.92;
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
+        roughness: 0.25,
+        metalness: 0.5,
+        transparent: true,
+        opacity: 0.35
+      });
+      this.materials.push(mat);
+      const orb = new THREE.Mesh(displayGeo, mat);
+      orb.position.set(Math.sin(angle) * radius, 1.55, -Math.cos(angle) * radius * 0.55 - 0.1);
+      g.add(orb);
+      toolDisplays.push({
+        id: td.id,
+        name: td.name,
+        mesh: orb,
+        mat,
+        baseY: 1.55,
+        phase: idx * 0.9,
+        colorHex: palette[idx % palette.length]
+      });
+    });
 
     const hitbox = new THREE.Mesh(
-      new THREE.BoxGeometry(1.5, 1.8, 1.5),
+      new THREE.BoxGeometry(1.5, 1.9, 1.5),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    hitbox.position.y = 0.9;
+    hitbox.position.y = 0.95;
 
-    g.add(plinth, body, tableTop, anvil, gem, hitbox);
-    g.traverse((c) => { if (c.isMesh && c !== hitbox) { c.castShadow = true; c.receiveShadow = true; } });
+    g.add(plinth, body, tableTop, anvil, gem, groundHalo, hitbox);
+    g.traverse((c) => { if (c.isMesh && c !== hitbox && c !== groundHalo) { c.castShadow = true; c.receiveShadow = true; } });
     this.worldGroup.add(g);
 
     const entry = {
       id: 'workbench',
       kind: 'workbench',
+      status: 'workbench',
       label: 'Mesa de Crafteo',
       pos: new THREE.Vector3(x, y + 0.5, z),
       group: g,
       animPart: gem,
+      toolDisplays,
+      groundHalo,
       hitbox
     };
     hitbox.userData.interactable = entry;
+    this.workbenchEntry = entry;
     this.interactables.push(entry);
     this.propColliders.push({
       minX: x - 0.72,
@@ -686,10 +772,73 @@ export class VoxelWorldEngine {
       minZ: z - 0.72,
       maxZ: z + 0.72
     });
+    this.applyWorkbenchVisual(toolsState);
     this.refreshRaycastTargets();
   }
 
-  addChest({ id, missionId, x, y, z, itemId, label, clue }) {
+  applyWorkbenchVisual(toolsState = {}) {
+    if (!this.workbenchEntry) return;
+    let builtCount = 0;
+    const total = this.workbenchEntry.toolDisplays.length;
+    for (const disp of this.workbenchEntry.toolDisplays) {
+      const owned = Boolean(toolsState[disp.id]);
+      if (owned) {
+        builtCount++;
+        disp.mat.color.setHex(disp.colorHex);
+        disp.mat.emissive.setHex(disp.colorHex);
+        disp.mat.emissiveIntensity = 0.85;
+        disp.mat.opacity = 1.0;
+        disp.mat.wireframe = false;
+        disp.mesh.scale.setScalar(1.25);
+      } else {
+        disp.mat.color.setHex(0x94a3b8);
+        disp.mat.emissive.setHex(0x000000);
+        disp.mat.emissiveIntensity = 0;
+        disp.mat.opacity = 0.35;
+        disp.mat.wireframe = true;
+        disp.mesh.scale.setScalar(0.85);
+      }
+    }
+    this.workbenchEntry.label = total > 0
+      ? `Mesa de Crafteo · ${builtCount}/${total} herramientas`
+      : 'Mesa de Crafteo';
+    this.applyAvatarToolVisual(toolsState);
+  }
+
+  applyAvatarToolVisual(toolsState = {}) {
+    const parts = this.player?.parts;
+    if (!parts?.toolHeadMat) return;
+    const toolDefs = Object.values(this.worldData?.toolCatalog || {});
+    const builtCount = toolDefs.filter((t) => Boolean(toolsState[t.id])).length;
+    const accent = this.worldData?.accent || '#38bdf8';
+
+    if (builtCount === 0) {
+      parts.toolHeadMat.color.setHex(0x94a3b8);
+      parts.toolHeadMat.emissive.setHex(0x000000);
+      parts.toolHeadMat.emissiveIntensity = 0;
+      if (parts.toolGem) parts.toolGem.visible = false;
+    } else if (toolDefs.length > 0 && builtCount >= toolDefs.length) {
+      parts.toolHeadMat.color.setHex(0xfbbf24);
+      parts.toolHeadMat.emissive.setHex(0xf59e0b);
+      parts.toolHeadMat.emissiveIntensity = 0.55;
+      if (parts.toolGem) {
+        parts.toolGem.visible = true;
+        parts.toolGemMat.color.setHex(0x10b981);
+        parts.toolGemMat.emissive.setHex(0x10b981);
+      }
+    } else {
+      parts.toolHeadMat.color.set(accent);
+      parts.toolHeadMat.emissive.set(accent);
+      parts.toolHeadMat.emissiveIntensity = 0.38;
+      if (parts.toolGem) {
+        parts.toolGem.visible = true;
+        parts.toolGemMat.color.set(accent);
+        parts.toolGemMat.emissive.set(accent);
+      }
+    }
+  }
+
+  addChest({ id, missionId, x, y, z, itemId, label, clue, collected = false }) {
     const g = new THREE.Group();
     g.position.set(x, y - 0.5, z);
 
@@ -704,16 +853,41 @@ export class VoxelWorldEngine {
     clasp.position.set(0, 0.48, 0.36);
 
     const orb = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.16, 0),
+      new THREE.OctahedronGeometry(0.18, 0),
       new THREE.MeshStandardMaterial({
         color: 0xfbbf24,
         emissive: 0xf59e0b,
-        emissiveIntensity: 0.65,
-        roughness: 0.2,
-        metalness: 0.5
+        emissiveIntensity: 0.75,
+        roughness: 0.18,
+        metalness: 0.45
       })
     );
-    orb.position.set(0, 1.15, 0);
+    orb.position.set(0, 1.18, 0);
+
+    // Subtle vertical shimmer so undiscovered chests read clearly across terrain
+    const shimmerMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false
+    });
+    const shimmer = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.18, 2.8, 8), shimmerMat);
+    shimmer.position.y = 1.9;
+
+    const groundRingGeo = new THREE.RingGeometry(0.62, 0.74, 24);
+    groundRingGeo.rotateX(-Math.PI / 2);
+    const groundRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false
+    });
+    const groundRing = new THREE.Mesh(groundRingGeo, groundRingMat);
+    groundRing.position.y = 0.03;
+
+    this.geometries.push(groundRingGeo);
+    this.materials.push(woodMat, trimMat, shimmerMat, groundRingMat);
 
     const hitbox = new THREE.Mesh(
       new THREE.BoxGeometry(1.15, 1.5, 1.15),
@@ -721,8 +895,8 @@ export class VoxelWorldEngine {
     );
     hitbox.position.y = 0.75;
 
-    g.add(base, lid, clasp, orb, hitbox);
-    g.traverse((c) => { if (c.isMesh && c !== hitbox) { c.castShadow = true; c.receiveShadow = true; } });
+    g.add(base, lid, clasp, orb, shimmer, groundRing, hitbox);
+    g.traverse((c) => { if (c.isMesh && c !== hitbox && c !== shimmer && c !== groundRing) { c.castShadow = true; c.receiveShadow = true; } });
     this.worldGroup.add(g);
 
     const entry = {
@@ -730,15 +904,24 @@ export class VoxelWorldEngine {
       kind: 'chest',
       missionId,
       itemId,
+      rawLabel: label,
       label: `Cofre: ${label}`,
       clue,
       collected: false,
+      collectedAlreadyRecorded: collected,
+      status: 'active',
       pos: new THREE.Vector3(x, y, z),
       group: g,
+      woodMat,
+      trimMat,
       lid,
       animPart: orb,
+      shimmer,
+      groundRing,
+      groundRingMat,
       hitbox
     };
+    this.applyChestVisual(entry, collected);
     hitbox.userData.interactable = entry;
     this.interactables.push(entry);
     this.propColliders.push({
@@ -752,15 +935,42 @@ export class VoxelWorldEngine {
     this.refreshRaycastTargets();
   }
 
+  applyChestVisual(entry, collected) {
+    entry.collected = Boolean(collected);
+    entry.status = collected ? 'collected' : 'active';
+    if (collected) {
+      entry.lid.rotation.x = -0.78;
+      entry.lid.position.y = 0.74;
+      entry.lid.position.z = -0.22;
+      entry.animPart.visible = false;
+      entry.shimmer.visible = false;
+      entry.woodMat.color.setHex(0x5c3c24);
+      entry.trimMat.color.setHex(0x10b981);
+      entry.groundRingMat.color.setHex(0x10b981);
+      entry.groundRingMat.opacity = 0.32;
+      entry.label = `Cofre abierto: ${entry.rawLabel}`;
+    } else {
+      entry.lid.rotation.x = 0;
+      entry.lid.position.y = 0.6;
+      entry.lid.position.z = 0;
+      entry.animPart.visible = true;
+      entry.shimmer.visible = true;
+      entry.woodMat.color.setHex(0x92400e);
+      entry.trimMat.color.setHex(0xfbbf24);
+      entry.groundRingMat.color.setHex(0xfbbf24);
+      entry.groundRingMat.opacity = 0.68;
+      entry.label = `Cofre por descubrir: ${entry.rawLabel}`;
+    }
+  }
+
   addBeacon({ id, mission, x, y, z, solved }) {
     const g = new THREE.Group();
     g.position.set(x, y - 0.5, z);
 
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.2 });
-    const coreColor = solved ? 0x10b981 : 0xf59e0b;
     const coreMat = new THREE.MeshStandardMaterial({
-      color: coreColor,
-      emissive: coreColor,
+      color: 0xf59e0b,
+      emissive: 0xf59e0b,
       emissiveIntensity: 0.7,
       roughness: 0.2,
       metalness: 0.5
@@ -779,34 +989,86 @@ export class VoxelWorldEngine {
     });
 
     const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), coreMat);
-    core.position.y = 1.45;
+    core.position.y = 1.48;
 
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(0.55, 0.04, 8, 24),
       new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.8 })
     );
-    ring.position.y = 1.45;
+    ring.position.y = 1.48;
     ring.rotation.x = Math.PI / 2.6;
 
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.24, 5.5, 12),
-      new THREE.MeshBasicMaterial({
-        color: coreColor,
-        transparent: true,
-        opacity: solved ? 0.22 : 0.12,
-        depthWrite: false
-      })
+    // Crown ring shown exclusively on completed missions
+    const crownMat = new THREE.MeshStandardMaterial({
+      color: 0xfde68a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.55,
+      roughness: 0.2,
+      metalness: 0.8
+    });
+    const crownRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.055, 8, 24), crownMat);
+    crownRing.position.y = 2.28;
+    crownRing.rotation.x = Math.PI / 2;
+    crownRing.visible = false;
+
+    // Lock cage + voxel padlock shown exclusively on locked beacons
+    const lockGroup = new THREE.Group();
+    const lockBarMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.85 });
+    const barGeo = new THREE.BoxGeometry(0.055, 0.96, 0.055);
+    const barAngles = [0, Math.PI / 2, Math.PI, Math.PI * 1.5];
+    barAngles.forEach((a) => {
+      const bar = new THREE.Mesh(barGeo, lockBarMat);
+      bar.position.set(Math.cos(a) * 0.46, 1.48, Math.sin(a) * 0.46);
+      lockGroup.add(bar);
+    });
+    const padlockBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 0.24, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.8 })
     );
-    beam.position.y = 4.2;
+    padlockBody.position.set(0, 2.08, 0);
+    const padlockShackle = new THREE.Mesh(
+      new THREE.TorusGeometry(0.08, 0.025, 6, 12, Math.PI),
+      lockBarMat
+    );
+    padlockShackle.position.set(0, 2.2, 0);
+    lockGroup.add(padlockBody, padlockShackle);
+    lockGroup.visible = false;
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false
+    });
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.26, 6.2, 12),
+      beamMat
+    );
+    beam.position.y = 4.4;
+
+    const groundRingGeo = new THREE.RingGeometry(0.95, 1.12, 28);
+    groundRingGeo.rotateX(-Math.PI / 2);
+    const groundRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false
+    });
+    const groundRing = new THREE.Mesh(groundRingGeo, groundRingMat);
+    groundRing.position.y = 0.03;
+
+    this.geometries.push(groundRingGeo, barGeo);
+    this.materials.push(stoneMat, coreMat, crownMat, lockBarMat, beamMat, groundRingMat);
 
     const hitbox = new THREE.Mesh(
-      new THREE.BoxGeometry(1.8, 2.6, 1.8),
+      new THREE.BoxGeometry(1.8, 2.8, 1.8),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    hitbox.position.y = 1.2;
+    hitbox.position.y = 1.3;
 
-    g.add(step1, step2, core, ring, beam, hitbox);
-    g.traverse((c) => { if (c.isMesh && c !== hitbox && c !== beam) { c.castShadow = true; c.receiveShadow = true; } });
+    g.add(step1, step2, core, ring, crownRing, lockGroup, beam, groundRing, hitbox);
+    g.traverse((c) => { if (c.isMesh && c !== hitbox && c !== beam && c !== groundRing) { c.castShadow = true; c.receiveShadow = true; } });
     this.worldGroup.add(g);
 
     const entry = {
@@ -815,15 +1077,23 @@ export class VoxelWorldEngine {
       mission,
       label: `Baliza: ${mission.title}`,
       solved,
+      status: solved ? 'solved' : 'active',
+      lockReason: '',
       pos: new THREE.Vector3(x, y + 0.5, z),
       group: g,
       core,
       coreMat,
       beam,
+      beamMat,
       animPart: core,
       ring,
+      crownRing,
+      lockGroup,
+      groundRing,
+      groundRingMat,
       hitbox
     };
+    this.applyBeaconVisual(entry, solved ? 'solved' : 'active');
     hitbox.userData.interactable = entry;
     this.interactables.push(entry);
     this.propColliders.push({
@@ -837,14 +1107,154 @@ export class VoxelWorldEngine {
     this.refreshRaycastTargets();
   }
 
+  getBeaconStatusInfo(mission, worldState = this.worldState) {
+    const missions = worldState.missions || {};
+    const tools = worldState.tools || {};
+    const isEnabled = worldState.isMissionEnabled ? worldState.isMissionEnabled(mission.id) : true;
+
+    if (missions[mission.id]?.completed) {
+      return { status: 'solved', lockReason: '' };
+    }
+    if (!isEnabled) {
+      return { status: 'locked', lockReason: 'Bloqueada por docente' };
+    }
+    if (mission.requiredTool && !tools[mission.requiredTool]) {
+      const toolName = this.worldData?.toolCatalog?.[mission.requiredTool]?.name || 'herramienta';
+      return { status: 'locked', lockReason: `Fabricar ${toolName}` };
+    }
+    if (mission.requiresVoxelBuild) {
+      const bp = this.getBlueprintProgress();
+      if (bp.total > 0 && bp.filled < bp.total) {
+        return { status: 'locked', lockReason: `Completar puente (${bp.filled}/${bp.total})` };
+      }
+    }
+    return { status: 'active', lockReason: '' };
+  }
+
+  applyBeaconVisual(entry, status, lockReason = '') {
+    entry.status = status;
+    entry.solved = status === 'solved';
+    entry.lockReason = lockReason;
+
+    if (status === 'solved') {
+      entry.coreMat.color.setHex(0x10b981);
+      entry.coreMat.emissive.setHex(0x10b981);
+      entry.coreMat.emissiveIntensity = 0.85;
+      entry.beamMat.color.setHex(0x10b981);
+      entry.beamMat.opacity = 0.25;
+      entry.beam.scale.set(1, 1.25, 1);
+      entry.beam.position.y = 5.1;
+      entry.groundRingMat.color.setHex(0x10b981);
+      entry.groundRingMat.opacity = 0.72;
+      entry.crownRing.visible = true;
+      entry.lockGroup.visible = false;
+      entry.ring.visible = true;
+      entry.label = `Completada: ${entry.mission.title}`;
+    } else if (status === 'locked') {
+      entry.coreMat.color.setHex(0x64748b);
+      entry.coreMat.emissive.setHex(0x334155);
+      entry.coreMat.emissiveIntensity = 0.22;
+      entry.beamMat.color.setHex(0x64748b);
+      entry.beamMat.opacity = 0.05;
+      entry.beam.scale.set(0.65, 0.35, 0.65);
+      entry.beam.position.y = 2.4;
+      entry.groundRingMat.color.setHex(0x64748b);
+      entry.groundRingMat.opacity = 0.38;
+      entry.crownRing.visible = false;
+      entry.lockGroup.visible = true;
+      entry.ring.visible = false;
+      entry.label = `Bloqueada: ${entry.mission.title}${lockReason ? ` (${lockReason})` : ''}`;
+    } else {
+      entry.coreMat.color.setHex(0xf59e0b);
+      entry.coreMat.emissive.setHex(0xf59e0b);
+      entry.coreMat.emissiveIntensity = 0.8;
+      entry.beamMat.color.setHex(0xf59e0b);
+      entry.beamMat.opacity = 0.16;
+      entry.beam.scale.set(1, 1, 1);
+      entry.beam.position.y = 4.4;
+      entry.groundRingMat.color.setHex(0xf59e0b);
+      entry.groundRingMat.opacity = 0.68;
+      entry.crownRing.visible = false;
+      entry.lockGroup.visible = false;
+      entry.ring.visible = true;
+      entry.label = `Baliza activa: ${entry.mission.title}`;
+    }
+  }
+
+  syncProgress(worldState = {}) {
+    this.worldState = {
+      missions: worldState.missions || this.worldState.missions || {},
+      tools: worldState.tools || this.worldState.tools || {},
+      inventory: worldState.inventory || this.worldState.inventory || {},
+      isMissionEnabled: typeof worldState.missionEnabledFn === 'function'
+        ? worldState.missionEnabledFn
+        : (typeof worldState.isMissionEnabled === 'function'
+          ? worldState.isMissionEnabled
+          : this.worldState.isMissionEnabled || (() => true))
+    };
+
+    this.applyWorkbenchVisual(this.worldState.tools);
+
+    for (const item of this.interactables) {
+      if (item.kind === 'chest') {
+        const solved = Boolean(this.worldState.missions[item.missionId]?.completed);
+        const collected = item.collected || solved || (this.worldState.inventory[item.itemId] || 0) > 0;
+        this.applyChestVisual(item, collected);
+      } else if (item.kind === 'beacon') {
+        const info = this.getBeaconStatusInfo(item.mission, this.worldState);
+        this.applyBeaconVisual(item, info.status, info.lockReason);
+      }
+    }
+
+    if (this.nearestTarget) {
+      this.callbacks.onNearestChange?.(this.nearestTarget);
+    }
+  }
+
+  getWorldOverview() {
+    const toolsList = Object.values(this.worldData?.toolCatalog || {}).map((t) => ({
+      id: t.id,
+      name: t.name,
+      owned: Boolean(this.worldState.tools?.[t.id])
+    }));
+    const chests = this.interactables
+      .filter((i) => i.kind === 'chest')
+      .map((i) => ({
+        id: i.id,
+        label: i.rawLabel,
+        x: i.pos.x,
+        z: i.pos.z,
+        status: i.status
+      }));
+    const beacons = this.interactables
+      .filter((i) => i.kind === 'beacon')
+      .map((i) => ({
+        id: i.mission.id,
+        title: i.mission.title,
+        x: i.pos.x,
+        z: i.pos.z,
+        status: i.status,
+        lockReason: i.lockReason || ''
+      }));
+    return {
+      worldHalf: WORLD_HALF,
+      player: { x: this.player.pos.x, z: this.player.pos.z, yaw: this.player.yaw },
+      workbench: this.workbenchEntry ? { x: this.workbenchEntry.pos.x, z: this.workbenchEntry.pos.z } : { x: 0, z: 1 },
+      tools: toolsList,
+      chests,
+      beacons
+    };
+  }
+
   markBeaconSolved(missionId) {
+    this.worldState.missions[missionId] = { ...(this.worldState.missions[missionId] || {}), completed: true };
     const item = this.interactables.find((i) => i.kind === 'beacon' && i.mission.id === missionId);
-    if (!item) return;
-    item.solved = true;
-    item.coreMat.color.setHex(0x10b981);
-    item.coreMat.emissive.setHex(0x10b981);
-    item.beam.material.color.setHex(0x10b981);
-    item.beam.material.opacity = 0.24;
+    if (item) {
+      this.applyBeaconVisual(item, 'solved', '');
+    }
+    if (this.nearestTarget) {
+      this.callbacks.onNearestChange?.(this.nearestTarget);
+    }
   }
 
   createBridgeBlueprint(missionId, alreadySolved) {
@@ -992,12 +1402,9 @@ export class VoxelWorldEngine {
   triggerInteractable(entry) {
     if (entry.kind === 'chest') {
       if (!entry.collected) {
-        entry.collected = true;
-        entry.lid.rotation.x = -0.75;
-        entry.lid.position.y = 0.72;
-        entry.lid.position.z = -0.2;
-        entry.animPart.visible = false;
+        this.applyChestVisual(entry, true);
         soundEngine.playPickup();
+        this.callbacks.onNearestChange?.(entry);
       }
       this.callbacks.onChestInteract?.(entry);
     } else if (entry.kind === 'workbench') {
@@ -1346,11 +1753,30 @@ export class VoxelWorldEngine {
 
     for (const item of this.interactables) {
       if (item.animPart && item.animPart.visible) {
-        item.animPart.rotation.y += dt * 1.4;
-        item.animPart.position.y += Math.sin(elapsed * 2.4 + item.pos.x) * 0.0025;
+        const spinSpeed = item.status === 'locked' ? 0.35 : 1.45;
+        item.animPart.rotation.y += dt * spinSpeed;
+        if (item.status !== 'locked') {
+          item.animPart.position.y += Math.sin(elapsed * 2.4 + item.pos.x) * 0.0022;
+        }
       }
-      if (item.ring) {
-        item.ring.rotation.z += dt * 0.9;
+      if (item.kind === 'workbench' && item.toolDisplays) {
+        for (let i = 0; i < item.toolDisplays.length; i++) {
+          const disp = item.toolDisplays[i];
+          disp.mesh.rotation.y += dt * (disp.mat.wireframe ? 0.45 : 1.7);
+          disp.mesh.position.y = disp.baseY + Math.sin(elapsed * 2.2 + disp.phase) * 0.06;
+        }
+      }
+      if (item.ring && item.ring.visible) {
+        item.ring.rotation.z += dt * (item.status === 'solved' ? 1.2 : 0.85);
+      }
+      if (item.crownRing && item.crownRing.visible) {
+        item.crownRing.position.y = 2.28 + Math.sin(elapsed * 2.6 + item.pos.z) * 0.06;
+      }
+      if (item.shimmer && item.shimmer.visible) {
+        item.shimmer.material.opacity = 0.11 + Math.sin(elapsed * 2.8 + item.pos.x) * 0.05;
+      }
+      if (item.beam && item.status === 'active') {
+        item.beamMat.opacity = 0.13 + Math.sin(elapsed * 2.2 + item.pos.z) * 0.04;
       }
       const dist = Math.hypot(item.pos.x - this.player.pos.x, item.pos.z - this.player.pos.z);
       if (dist < minDist) {
@@ -1368,6 +1794,14 @@ export class VoxelWorldEngine {
       this.selectionRing.visible = true;
       this.selectionRing.position.set(closest.pos.x, closest.pos.y - 0.45, closest.pos.z);
       this.selectionRing.rotation.y = elapsed * 1.5;
+      const ringColor = closest.status === 'solved' || closest.status === 'collected'
+        ? 0x10b981
+        : closest.status === 'locked'
+          ? 0x64748b
+          : closest.kind === 'workbench'
+            ? 0x38bdf8
+            : 0xfbbf24;
+      this.selectionRing.material.color.setHex(ringColor);
     } else {
       this.selectionRing.visible = false;
     }

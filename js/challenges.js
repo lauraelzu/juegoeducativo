@@ -9,6 +9,175 @@ function escapeHtml(str) {
     .replaceAll("'", '&#39;');
 }
 
+function getWorldGuide(worldDef) {
+  const id = String(worldDef?.id || '').toLowerCase();
+  const accent = worldDef?.accent || '#f59e0b';
+  const presets = {
+    matematica: {
+      name: 'Ing. Bruno',
+      role: 'Guardián de Escalas',
+      accent,
+      bgTop: '#1e3a5f',
+      bgBottom: '#0f2540',
+      skin: '#f2c79d',
+      hair: '#4a321f',
+      outfit: '#2563eb',
+      scarf: '#f59e0b',
+      hat: '#d97706',
+      hatTrim: '#fde68a',
+      gem: '#fbbf24'
+    },
+    lengua: {
+      name: 'Cronista Luna',
+      role: 'Narradora del Archivo',
+      accent,
+      bgTop: '#144d46',
+      bgBottom: '#0b2d29',
+      skin: '#e7b58a',
+      hair: '#3b2434',
+      outfit: '#0f766e',
+      scarf: '#34d399',
+      hat: '#115e59',
+      hatTrim: '#a7f3d0',
+      gem: '#34d399'
+    },
+    ambiente: {
+      name: 'Guía Mateo',
+      role: 'Explorador del Entorno',
+      accent,
+      bgTop: '#1f4e3d',
+      bgBottom: '#102b22',
+      skin: '#d99e70',
+      hair: '#2f2118',
+      outfit: '#15803d',
+      scarf: '#fbbf24',
+      hat: '#166534',
+      hatTrim: '#bbf7d0',
+      gem: '#4ade80'
+    },
+    naturales: {
+      name: 'Dra. Iris',
+      role: 'Guardiana del Bioma',
+      accent,
+      bgTop: '#155e4a',
+      bgBottom: '#0d362c',
+      skin: '#f1c6a0',
+      hair: '#5c3119',
+      outfit: '#0d9488',
+      scarf: '#86efac',
+      hat: '#0f766e',
+      hatTrim: '#ccfbf1',
+      gem: '#2dd4bf'
+    },
+    sociales: {
+      name: 'Cartógrafa Sol',
+      role: 'Relatora del Territorio',
+      accent,
+      bgTop: '#5c3420',
+      bgBottom: '#331c11',
+      skin: '#dfa67c',
+      hair: '#261812',
+      outfit: '#b45309',
+      scarf: '#fed7aa',
+      hat: '#78350f',
+      hatTrim: '#fde68a',
+      gem: '#fb923c'
+    },
+    etica: {
+      name: 'Mediadora Alma',
+      role: 'Voz de la Plaza',
+      accent,
+      bgTop: '#1f3f66',
+      bgBottom: '#11243d',
+      skin: '#e4ad82',
+      hair: '#3a2217',
+      outfit: '#0284c7',
+      scarf: '#fde68a',
+      hat: '#0369a1',
+      hatTrim: '#bae6fd',
+      gem: '#38bdf8'
+    }
+  };
+  return presets[id] || {
+    name: 'Explorador ICEI',
+    role: 'Guía del Mundo',
+    accent,
+    bgTop: '#1e3a5f',
+    bgBottom: '#0f2540',
+    skin: '#f2c79d',
+    hair: '#4a321f',
+    outfit: '#2563eb',
+    scarf: accent,
+    hat: '#0f172a',
+    hatTrim: accent,
+    gem: accent
+  };
+}
+
+function renderVoxelGuideSvg(guide, size = 76) {
+  return `
+    <svg class="quest-guide-svg" viewBox="0 0 80 80" width="${size}" height="${size}" aria-hidden="true" focusable="false">
+      <!-- Backdrop voxel frame -->
+      <rect x="2" y="2" width="76" height="76" rx="14" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.22)" stroke-width="1.5" />
+      <!-- Floating world crystal -->
+      <polygon points="65,12 71,20 65,28 59,20" fill="${guide.gem}" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round" />
+      <polygon points="65,12 71,20 65,20" fill="rgba(255,255,255,0.38)" />
+      <!-- Shoulders / tunic -->
+      <rect x="18" y="52" width="44" height="22" rx="4" fill="${guide.outfit}" stroke="#0f172a" stroke-width="2" />
+      <rect x="30" y="52" width="20" height="22" fill="rgba(255,255,255,0.12)" />
+      <!-- Scarf -->
+      <rect x="22" y="48" width="36" height="8" rx="2" fill="${guide.scarf}" stroke="#0f172a" stroke-width="2" />
+      <rect x="44" y="54" width="8" height="14" rx="2" fill="${guide.scarf}" stroke="#0f172a" stroke-width="2" />
+      <!-- Blocky Head -->
+      <rect x="22" y="18" width="36" height="32" rx="4" fill="${guide.skin}" stroke="#0f172a" stroke-width="2" />
+      <!-- Side hair pixels -->
+      <rect x="22" y="24" width="5" height="10" fill="${guide.hair}" />
+      <rect x="53" y="24" width="5" height="10" fill="${guide.hair}" />
+      <!-- Explorer Hat / Cap -->
+      <rect x="19" y="11" width="42" height="13" rx="3" fill="${guide.hat}" stroke="#0f172a" stroke-width="2" />
+      <rect x="19" y="21" width="46" height="5" rx="2" fill="${guide.hatTrim}" stroke="#0f172a" stroke-width="1.5" />
+      <!-- Friendly voxel eyes -->
+      <rect x="30" y="31" width="5" height="6" rx="1" fill="#0f172a" />
+      <rect x="31" y="32" width="2" height="2" fill="#ffffff" />
+      <rect x="45" y="31" width="5" height="6" rx="1" fill="#0f172a" />
+      <rect x="46" y="32" width="2" height="2" fill="#ffffff" />
+      <!-- Warm cheeks -->
+      <rect x="26" y="37" width="4" height="2.5" rx="1" fill="rgba(244,63,94,0.3)" />
+      <rect x="50" y="37" width="4" height="2.5" rx="1" fill="rgba(244,63,94,0.3)" />
+      <!-- Smile -->
+      <path d="M35 41.5 H45 V44 H35 Z" fill="#7c2d12" />
+      <rect x="36" y="42" width="8" height="1.2" fill="#ffffff" />
+    </svg>
+  `;
+}
+
+function renderRewardEmblemSvg(accent = '#f59e0b') {
+  return `
+    <svg class="reward-crystal-svg" viewBox="0 0 96 96" width="88" height="88" aria-hidden="true" focusable="false">
+      <circle cx="48" cy="48" r="38" fill="rgba(255,255,255,0.16)" />
+      <circle cx="48" cy="48" r="28" fill="rgba(254,243,199,0.28)" />
+      <polygon points="48,12 72,30 48,48 24,30" fill="#fef3c7" stroke="#0f172a" stroke-width="2.5" stroke-linejoin="round" />
+      <polygon points="24,30 48,48 48,84 24,62" fill="${accent}" stroke="#0f172a" stroke-width="2.5" stroke-linejoin="round" />
+      <polygon points="72,30 48,48 48,84 72,62" fill="#ffffff" fill-opacity="0.72" stroke="#0f172a" stroke-width="2.5" stroke-linejoin="round" />
+      <polygon points="48,22 60,31 48,40 36,31" fill="rgba(255,255,255,0.75)" />
+      <polygon points="18,18 20,23 25,25 20,27 18,32 16,27 11,25 16,23" fill="#fde68a" />
+      <polygon points="79,66 81,70 85,72 81,74 79,78 77,74 73,72 77,70" fill="#fef3c7" />
+    </svg>
+  `;
+}
+
+function renderChestIconSvg() {
+  return `
+    <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true" focusable="false">
+      <rect x="8" y="20" width="48" height="34" rx="5" fill="#b45309" stroke="#0f172a" stroke-width="2.5" />
+      <rect x="8" y="16" width="48" height="16" rx="4" fill="#d97706" stroke="#0f172a" stroke-width="2.5" />
+      <rect x="8" y="29" width="48" height="4" fill="#0f172a" />
+      <rect x="27" y="26" width="10" height="12" rx="2" fill="#fde68a" stroke="#0f172a" stroke-width="2" />
+      <rect x="30.5" y="30" width="3" height="4" rx="1" fill="#0f172a" />
+    </svg>
+  `;
+}
+
 export class ChallengeManager {
   constructor(modalRoot, callbacks = {}) {
     this.root = modalRoot;
@@ -105,20 +274,25 @@ export class ChallengeManager {
   openChestNote(entry) {
     this.root.innerHTML = `
       <div class="modal-backdrop" data-close-modal="1"></div>
-      <div class="modal-dialog modal-sm" role="dialog" aria-modal="true" aria-labelledby="chest-title">
-        <div class="modal-header">
-          <div>
-            <div class="meta-line">Exploración · Material y Pista</div>
-            <h2 id="chest-title" class="modal-title">${escapeHtml(entry.label)}</h2>
+      <div class="modal-dialog modal-sm quest-dialog" style="--quest-accent:#f59e0b;--quest-bg-top:#5c3420;--quest-bg-bottom:#331c11;" role="dialog" aria-modal="true" aria-labelledby="chest-title">
+        <div class="quest-header quest-header-compact">
+          <div class="quest-chest-head">
+            ${renderChestIconSvg()}
+            <div>
+              <div class="quest-eyebrow">Hallazgo en el mapa</div>
+              <h2 id="chest-title" class="quest-title">${escapeHtml(entry.label)}</h2>
+            </div>
           </div>
-          <button type="button" class="btn btn-ghost" data-close-modal="1">Cerrar</button>
+          <button type="button" class="quest-close-btn" data-close-modal="1" aria-label="Cerrar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
         </div>
-        <div class="modal-body">
-          <p class="clue-box">${escapeHtml(entry.clue)}</p>
-          <p class="muted-note">Se guardó este recurso en tu mochila y la pista quedó registrada para tu desafío.</p>
+        <div class="modal-body quest-body">
+          <div class="quest-clue-card">${escapeHtml(entry.clue)}</div>
+          <p class="muted-note">El recurso ya está en tu mochila y la pista quedó guardada para el desafío.</p>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-primary" data-close-modal="1">Continuar explorando</button>
+        <div class="modal-footer quest-footer">
+          <button type="button" class="quest-btn-primary" data-close-modal="1">Seguir explorando</button>
         </div>
       </div>
     `;
@@ -133,42 +307,53 @@ export class ChallengeManager {
     this.hintLevel = 0;
     this.attempts = 0;
 
+    const guide = getWorldGuide(worldDef);
+    const questStyle = `--quest-accent:${escapeHtml(guide.accent)};--quest-bg-top:${escapeHtml(guide.bgTop)};--quest-bg-bottom:${escapeHtml(guide.bgBottom)};`;
     const toolDef = worldDef.toolCatalog?.[mission.requiredTool];
     const hasTool = !mission.requiredTool || Boolean(state.tools?.[mission.requiredTool]);
     const alreadySolved = Boolean(state.missions?.[mission.id]?.completed);
     const needsBuild = Boolean(mission.requiresVoxelBuild);
     const buildDone = !needsBuild || alreadySolved || (blueprintProgress.filled >= blueprintProgress.total && blueprintProgress.total > 0);
+    const totalHints = mission.hints?.length || 0;
 
     // Gate check: encourage exploration & crafting first!
     if (!hasTool || !buildDone) {
       const missingParts = [];
       if (!hasTool && toolDef) {
-        missingParts.push(`<li><strong>Herramienta requerida:</strong> ${escapeHtml(toolDef.name)} — reúne los recursos en los cofres del mapa y fabrícala en la Mesa de Crafteo.</li>`);
+        missingParts.push(`<li><strong>Herramienta necesaria:</strong> ${escapeHtml(toolDef.name)} — reúne los recursos en los cofres del mapa y fabrícala en la Mesa de Crafteo.</li>`);
       }
       if (!buildDone) {
-        missingParts.push(`<li><strong>Construcción en el mundo 3D:</strong> Coloca los bloques en la estructura guía del puente (<span class="tabular-nums">${blueprintProgress.filled}/${blueprintProgress.total}</span> completados).</li>`);
+        missingParts.push(`<li><strong>Construcción en el mundo 3D:</strong> Coloca los bloques en la guía del puente (<span class="tabular-nums">${blueprintProgress.filled}/${blueprintProgress.total}</span> completados).</li>`);
       }
 
       this.root.innerHTML = `
         <div class="modal-backdrop" data-close-modal="1"></div>
-        <div class="modal-dialog modal-md" role="dialog" aria-modal="true" aria-labelledby="gate-title">
-          <div class="modal-header">
-            <div>
-              <div class="meta-line">${escapeHtml(worldDef.name)} · ${escapeHtml(mission.eje)} · ${escapeHtml(mission.ap)}</div>
-              <h2 id="gate-title" class="modal-title">${escapeHtml(mission.title)}</h2>
+        <div class="modal-dialog modal-md quest-dialog" style="${questStyle}" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+          <div class="quest-header">
+            <div class="quest-header-meta">
+              <div class="quest-eyebrow">${escapeHtml(worldDef.name)} · ${escapeHtml(mission.eje)}</div>
+              <h2 id="gate-title" class="quest-title">${escapeHtml(mission.title)}</h2>
             </div>
-            <button type="button" class="btn btn-ghost" data-close-modal="1">Cerrar</button>
+            <button type="button" class="quest-close-btn" data-close-modal="1" aria-label="Cerrar">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
           </div>
-          <div class="modal-body">
-            <p class="lead-note">${escapeHtml(mission.narrative)}</p>
+          <div class="modal-body quest-body">
+            <div class="quest-narrator">
+              ${renderVoxelGuideSvg(guide, 68)}
+              <div class="quest-speech">
+                <div class="quest-speech-name">${escapeHtml(guide.name)} · <span>${escapeHtml(guide.role)}</span></div>
+                <p class="quest-speech-text">${escapeHtml(mission.narrative)}</p>
+              </div>
+            </div>
             <div class="callout-box">
-              <div class="callout-title">Requisitos previos en el mundo</div>
+              <div class="callout-title">Antes de activar esta baliza</div>
               <ul class="req-list">${missingParts.join('')}</ul>
             </div>
           </div>
-          <div class="modal-footer">
-            ${!hasTool ? `<button type="button" class="btn btn-secondary" id="open-wb-shortcut">Ir a Mesa de Crafteo</button>` : ''}
-            <button type="button" class="btn btn-primary" data-close-modal="1">Volver al mundo 3D</button>
+          <div class="modal-footer quest-footer">
+            ${!hasTool ? `<button type="button" class="btn btn-secondary" id="open-wb-shortcut">Abrir Crafteo</button>` : ''}
+            <button type="button" class="quest-btn-primary" data-close-modal="1">Volver al mundo 3D</button>
           </div>
         </div>
       `;
@@ -187,32 +372,67 @@ export class ChallengeManager {
 
     this.root.innerHTML = `
       <div class="modal-backdrop" data-close-modal="1"></div>
-      <div class="modal-dialog modal-xl" role="dialog" aria-modal="true" aria-labelledby="chal-title">
-        <div class="modal-header">
-          <div>
-            <div class="meta-line">${escapeHtml(worldDef.name)} · ${escapeHtml(mission.eje)} · ${escapeHtml(mission.ap)} · ${escapeHtml(mission.pci)}</div>
-            <h2 id="chal-title" class="modal-title">${escapeHtml(mission.title)}</h2>
+      <div class="modal-dialog modal-xl quest-dialog" style="${questStyle}" role="dialog" aria-modal="true" aria-labelledby="chal-title">
+        <div class="quest-header">
+          <div class="quest-header-meta">
+            <div class="quest-eyebrow">
+              ${escapeHtml(worldDef.name)} · ${escapeHtml(mission.eje)} · ${escapeHtml(mission.ap)}${mission.pci ? ` · ${escapeHtml(mission.pci)}` : ''}
+            </div>
+            <h2 id="chal-title" class="quest-title">${escapeHtml(mission.title)}</h2>
           </div>
-          <button type="button" class="btn btn-ghost" data-close-modal="1">Cerrar</button>
+          <div class="quest-header-right">
+            <span class="quest-xp-reward tabular-nums">+${mission.rewardXp || 100} XP</span>
+            <button type="button" class="quest-close-btn" data-close-modal="1" aria-label="Cerrar">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
         </div>
 
-        <div class="modal-body">
-          <p class="lead-note">${escapeHtml(mission.narrative)}</p>
-          ${alreadySolved ? `<div class="status-banner status-ok">Desafío ya completado. Puedes repasarlo y volver a probar tus estrategias sin límite.</div>` : ''}
-          <div id="challenge-interactive-area">${bodyHtml}</div>
-          <div id="challenge-hint-area" class="hint-area hidden"></div>
+        <div class="modal-body quest-body">
+          <div class="quest-narrator">
+            ${renderVoxelGuideSvg(guide, 74)}
+            <div class="quest-speech">
+              <div class="quest-speech-name">${escapeHtml(guide.name)} · <span>${escapeHtml(guide.role)}</span></div>
+              <p class="quest-speech-text">${escapeHtml(mission.narrative)}</p>
+            </div>
+          </div>
+
+          ${alreadySolved ? `<div class="status-banner status-ok">Ya activaste esta baliza. Puedes volver a practicar sin límite.</div>` : ''}
+
+          <div id="challenge-reward-panel" class="quest-reward hidden" aria-live="polite"></div>
+
+          <div id="challenge-interactive-area" class="quest-stage">${bodyHtml}</div>
+
+          <div id="challenge-hint-area" class="quest-hints hidden" aria-live="polite"></div>
           <div id="challenge-feedback" class="feedback-area hidden" aria-live="polite"></div>
         </div>
 
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" id="btn-show-hint">Pedir pista (${mission.hints?.length || 0} disponibles)</button>
-          <button type="button" class="btn btn-primary" id="btn-verify-challenge">Verificar solución</button>
+        <div class="modal-footer quest-footer">
+          <div class="quest-hint-control">
+            <button type="button" class="btn btn-secondary quest-btn-hint" id="btn-show-hint" ${totalHints === 0 ? 'disabled' : ''}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"></path>
+              </svg>
+              <span id="hint-btn-label">Pedir pista (${totalHints})</span>
+            </button>
+            ${totalHints > 0 ? `
+              <div class="quest-hint-meter" aria-hidden="true">
+                ${Array.from({ length: totalHints }, (_, i) => `<span class="quest-hint-pip" data-hint-pip="${i}"></span>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+          <button type="button" class="quest-btn-primary" id="btn-verify-challenge">
+            Comprobar respuesta
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </button>
         </div>
       </div>
     `;
 
     this.root.classList.remove('hidden');
-    this.wireChallengeInteractions(mission, worldDef);
+    this.wireChallengeInteractions(mission, worldDef, guide, alreadySolved);
   }
 
   renderChallengeBody(mission) {
@@ -648,7 +868,7 @@ export class ChallengeManager {
     }
   }
 
-  wireChallengeInteractions(mission, worldDef) {
+  wireChallengeInteractions(mission, worldDef, guide = getWorldGuide(worldDef), alreadySolved = false) {
     this.root.querySelectorAll('[data-close-modal]').forEach((el) => {
       el.addEventListener('click', () => this.close());
     });
@@ -727,22 +947,59 @@ export class ChallengeManager {
       });
     });
 
-    // Graduated hints without penalty
+    // Progressive cumulative hints without penalty
     const btnHint = this.root.querySelector('#btn-show-hint');
+    const hintLabel = this.root.querySelector('#hint-btn-label');
     const hintBox = this.root.querySelector('#challenge-hint-area');
-    btnHint?.addEventListener('click', () => {
+    const revealNextHint = () => {
       const hints = mission.hints || [];
-      if (hints.length === 0) return;
-      const idx = Math.min(this.hintLevel, hints.length - 1);
+      if (hints.length === 0 || this.hintLevel >= hints.length) return;
       this.hintLevel++;
       soundEngine.playHint();
+
+      const revealed = hints.slice(0, this.hintLevel);
       hintBox.classList.remove('hidden');
-      hintBox.innerHTML = `<strong>Pista ${idx + 1} de ${hints.length}:</strong> ${escapeHtml(hints[idx])}`;
+      hintBox.innerHTML = `
+        <div class="quest-hints-head">
+          <span>Ayudas de ${escapeHtml(guide.name)}</span>
+          <span class="tabular-nums">${this.hintLevel} de ${hints.length}</span>
+        </div>
+        <div class="quest-hints-list">
+          ${revealed.map((text, idx) => `
+            <div class="quest-hint-step">
+              <span class="quest-hint-num tabular-nums">${idx + 1}</span>
+              <span class="quest-hint-text">${escapeHtml(text)}</span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+
+      this.root.querySelectorAll('[data-hint-pip]').forEach((pip) => {
+        const idx = Number(pip.getAttribute('data-hint-pip'));
+        pip.classList.toggle('is-lit', idx < this.hintLevel);
+      });
+
+      if (btnHint && hintLabel) {
+        if (this.hintLevel >= hints.length) {
+          btnHint.disabled = true;
+          hintLabel.textContent = `Todas las pistas (${hints.length}/${hints.length})`;
+        } else {
+          hintLabel.textContent = `Siguiente pista (${this.hintLevel}/${hints.length})`;
+        }
+      }
+
+      hintBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       this.callbacks.onHintUsed?.(mission);
-    });
+    };
+
+    btnHint?.addEventListener('click', revealNextHint);
 
     // Verify challenge
-    this.root.querySelector('#btn-verify-challenge')?.addEventListener('click', () => {
+    const rewardPanel = this.root.querySelector('#challenge-reward-panel');
+    const stageEl = this.root.querySelector('#challenge-interactive-area');
+    const verifyBtn = this.root.querySelector('#btn-verify-challenge');
+
+    verifyBtn?.addEventListener('click', () => {
       this.attempts++;
       const result = this.evaluateSubmission(mission);
       const fb = this.root.querySelector('#challenge-feedback');
@@ -750,20 +1007,59 @@ export class ChallengeManager {
 
       if (result.ok) {
         soundEngine.playSuccess();
-        fb.classList.add('feedback-ok');
-        fb.innerHTML = `
-          <div><strong>¡Desafío resuelto!</strong> ${escapeHtml(mission.unlockMessage)} (+${mission.rewardXp} XP)</div>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-finish-mission">Guardar y continuar</button>
-        `;
+        fb.classList.add('hidden');
         this.callbacks.onMissionSolved?.(mission, {
           attempts: this.attempts,
           hintsUsed: this.hintLevel
         });
-        fb.querySelector('#btn-finish-mission')?.addEventListener('click', () => this.close());
+
+        if (rewardPanel) {
+          const sparks = Array.from({ length: 10 }, (_, i) => `<span class="reward-spark spark-${i}" aria-hidden="true"></span>`).join('');
+          rewardPanel.innerHTML = `
+            <div class="reward-burst" aria-hidden="true">${sparks}</div>
+            <div class="reward-visual">
+              ${renderRewardEmblemSvg(guide.accent)}
+            </div>
+            <div class="reward-copy">
+              <div class="reward-kicker">${alreadySolved ? 'Repaso completado' : 'Baliza activada'}</div>
+              <h3 class="reward-title">¡Desafío resuelto!</h3>
+              <p class="reward-msg">${escapeHtml(mission.unlockMessage || 'Has desbloqueado un nuevo avance en el mapa.')}</p>
+              <div class="reward-stats tabular-nums">
+                <span class="reward-xp">+${mission.rewardXp || 100} XP</span>
+                <span aria-hidden="true">·</span>
+                <span>Intentos: ${this.attempts}</span>
+                ${this.hintLevel > 0 ? `<span aria-hidden="true">·</span><span>Pistas usadas: ${this.hintLevel}</span>` : ''}
+              </div>
+              <div class="reward-actions">
+                <button type="button" class="quest-btn-primary" id="btn-finish-mission">Seguir explorando</button>
+                <button type="button" class="btn btn-secondary" id="btn-review-activity">Revisar respuestas</button>
+              </div>
+            </div>
+          `;
+          rewardPanel.classList.remove('hidden');
+          stageEl?.classList.add('is-dimmed');
+          verifyBtn.disabled = true;
+          rewardPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          rewardPanel.querySelector('#btn-finish-mission')?.addEventListener('click', () => this.close());
+          rewardPanel.querySelector('#btn-review-activity')?.addEventListener('click', () => {
+            stageEl?.classList.remove('is-dimmed');
+            rewardPanel.classList.add('is-collapsed-banner');
+          });
+        }
       } else {
         soundEngine.playError();
         fb.classList.add('feedback-warn');
-        fb.innerHTML = `<strong>Revisa un detalle (sin penalización):</strong> ${escapeHtml(result.message)}`;
+        const hintsLeft = (mission.hints?.length || 0) - this.hintLevel;
+        fb.innerHTML = `
+          <div class="quest-retry-row">
+            <div>
+              <strong>${escapeHtml(guide.name)}:</strong> ¡Casi! ${escapeHtml(result.message)} <span class="quest-retry-note">(Sin penalización)</span>
+            </div>
+            ${hintsLeft > 0 ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-retry-hint">Ver pista</button>` : ''}
+          </div>
+        `;
+        fb.querySelector('#btn-retry-hint')?.addEventListener('click', revealNextHint);
+        fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
     });
   }

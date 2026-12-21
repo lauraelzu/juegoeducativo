@@ -33,6 +33,8 @@ class IceicraftApp {
     this.menuScene = null;
     this._hudWired = false;
     this._hudToastTimer = null;
+    this._hudKeyHintTimer = null;
+    this.hudMenuOpen = false;
     this.challenges = new ChallengeManager(this.modalRoot, {
       getState: () => this.getStudentState(),
       onCraftTool: (tool) => this.handleCraftTool(tool),
@@ -583,7 +585,10 @@ class IceicraftApp {
         onWorkbenchInteract: () => this.handleWorkbenchInteract(),
         onBeaconInteract: (mission) => this.handleBeaconInteract(mission),
         onNearestChange: (nearest) => this.updatePromptBanner(nearest),
-        onBlueprintUpdate: () => this.updateHud(),
+        onBlueprintUpdate: () => {
+          this.syncEngineProgress();
+          this.updateHud();
+        },
         onBlockMined: () => {
           storage.recordPickup(this.session.code, 'bloque_terreno', 1);
           this.updateHud();
@@ -610,10 +615,27 @@ class IceicraftApp {
     this.activeWorldId = worldDef.id;
     const st = this.getStudentState();
     this.syncGradeAndWorldSelectors();
-    this.engine.loadWorld(worldDef, st.missions || {});
+    this.engine.loadWorld(worldDef, {
+      missions: st.missions || {},
+      tools: st.tools || {},
+      inventory: st.inventory || {},
+      missionEnabledFn: (id) => storage.getMissionEnabled(id)
+    });
     this.engine.setActionMode(this.actionMode, this.buildBlockType);
     this.engine.setCameraMode(this.cameraMode);
     this.updateHud();
+    this.flashKeyHint();
+  }
+
+  syncEngineProgress() {
+    if (!this.engine) return;
+    const st = this.getStudentState();
+    this.engine.syncProgress({
+      missions: st.missions || {},
+      tools: st.tools || {},
+      inventory: st.inventory || {},
+      missionEnabledFn: (id) => storage.getMissionEnabled(id)
+    });
   }
 
   syncGradeAndWorldSelectors() {
@@ -622,7 +644,7 @@ class IceicraftApp {
       const activeGrades = GRADES.filter((g) => g.active);
       if (gradeSelect.options.length !== activeGrades.length) {
         gradeSelect.innerHTML = activeGrades
-          .map((g) => `<option value="${g.id}">${escapeHtml(g.name)}</option>`)
+          .map((g) => `<option value="${g.id}">${escapeHtml(g.name.replace(' Grado', ''))}</option>`)
           .join('');
       }
       gradeSelect.value = this.activeGradeId;
@@ -632,7 +654,7 @@ class IceicraftApp {
     if (worldSelect) {
       const worlds = getWorldsForGrade(this.activeGradeId);
       worldSelect.innerHTML = worlds
-        .map((w) => `<option value="${w.id}">${escapeHtml(w.name)} — ${escapeHtml(w.worldTitle)}</option>`)
+        .map((w) => `<option value="${w.id}">${escapeHtml(w.name)}</option>`)
         .join('');
       worldSelect.value = this.activeWorldId;
     }
@@ -642,6 +664,7 @@ class IceicraftApp {
     if (!entry.collectedAlreadyRecorded) {
       entry.collectedAlreadyRecorded = true;
       storage.recordPickup(this.session.code, entry.itemId, 1);
+      this.syncEngineProgress();
       this.updateHud();
     }
     this.challenges.openChestNote(entry);
@@ -680,24 +703,35 @@ class IceicraftApp {
 
   handleCraftTool(tool) {
     storage.recordCraft(this.session.code, tool);
+    this.syncEngineProgress();
     this.updateHud();
   }
 
   handleMissionSolved(mission, meta) {
     storage.recordMissionSolved(this.session.code, mission, meta);
     this.engine?.markBeaconSolved(mission.id);
+    this.syncEngineProgress();
     this.updateHud();
   }
 
   updatePromptBanner(nearest) {
     const el = document.getElementById('hud-prompt');
+    const hint = document.getElementById('hud-key-hint');
     if (!el) return;
     if (!nearest) {
       el.classList.add('hidden');
       return;
     }
+    hint?.classList.add('is-faded');
     el.classList.remove('hidden');
-    el.innerHTML = `<button type="button" class="prompt-action-btn" id="btn-hud-interact">Pulsa <strong>[E]</strong> o toca aquí · ${escapeHtml(nearest.label)}</button>`;
+    const stateClass = nearest.status === 'solved' || nearest.status === 'collected'
+      ? 'is-solved'
+      : nearest.status === 'locked'
+        ? 'is-locked'
+        : nearest.kind === 'workbench'
+          ? 'is-workbench'
+          : '';
+    el.innerHTML = `<button type="button" class="prompt-action-btn ${stateClass}" id="btn-hud-interact">Pulsa <strong>[E]</strong> o toca aquí · ${escapeHtml(nearest.label)}</button>`;
     document.getElementById('btn-hud-interact')?.addEventListener('click', () => {
       this.engine?.interactNearest();
     });
@@ -713,7 +747,12 @@ class IceicraftApp {
 
     const studentLabel = document.getElementById('hud-student-meta');
     if (studentLabel) {
-      studentLabel.textContent = `${this.session.alias} · ${this.session.section} · Explorando ${gradeName} · ${st.xp || 0} XP`;
+      studentLabel.textContent = `${st.xp || 0} XP`;
+    }
+
+    const menuStudent = document.getElementById('hud-menu-student');
+    if (menuStudent && this.session) {
+      menuStudent.textContent = `${this.session.alias} · ${this.session.section} · ${gradeName}`;
     }
 
     const gradeSelect = document.getElementById('hud-grade-select');
@@ -726,15 +765,9 @@ class IceicraftApp {
 
     const missionInfo = document.getElementById('hud-mission-summary');
     if (missionInfo && nextMission) {
-      const toolDef = worldDef.toolCatalog?.[nextMission.requiredTool];
-      const hasTool = !nextMission.requiredTool || Boolean(st.tools?.[nextMission.requiredTool]);
-      const extraBuild = nextMission.requiresVoxelBuild && bp.total > 0 ? ` · Puente ${bp.filled}/${bp.total}` : '';
-      missionInfo.innerHTML = `
-        <div class="hud-mission-title">${escapeHtml(nextMission.title)} <span class="tabular-nums">(${solvedCount}/${worldDef.missions.length})</span></div>
-        <div class="hud-mission-sub">
-          ${escapeHtml(nextMission.eje)} · ${hasTool ? 'Herramienta lista' : `Craftear: ${escapeHtml(toolDef?.name || '')}`}${extraBuild}
-        </div>
-      `;
+      const extraBuild = nextMission.requiresVoxelBuild && bp.total > 0 ? ` · ${bp.filled}/${bp.total}` : '';
+      missionInfo.textContent = `${solvedCount}/${worldDef.missions.length} · ${nextMission.title}${extraBuild}`;
+      missionInfo.title = `${nextMission.eje} · Ver misiones del mundo`;
     }
 
     // Update mode buttons
@@ -745,6 +778,24 @@ class IceicraftApp {
     if (buildWrap) {
       buildWrap.classList.toggle('hidden', this.actionMode !== 'build');
     }
+  }
+
+  toggleHudMenu(forceState) {
+    this.hudMenuOpen = typeof forceState === 'boolean' ? forceState : !this.hudMenuOpen;
+    const popover = document.getElementById('hud-menu-popover');
+    const trigger = document.getElementById('btn-hud-menu');
+    popover?.classList.toggle('hidden', !this.hudMenuOpen);
+    trigger?.setAttribute('aria-expanded', String(this.hudMenuOpen));
+  }
+
+  flashKeyHint() {
+    const el = document.getElementById('hud-key-hint');
+    if (!el) return;
+    el.classList.remove('is-faded');
+    clearTimeout(this._hudKeyHintTimer);
+    this._hudKeyHintTimer = window.setTimeout(() => {
+      el.classList.add('is-faded');
+    }, 5200);
   }
 
   wireGameHud() {
@@ -767,8 +818,25 @@ class IceicraftApp {
       });
     }
 
-    document.getElementById('btn-open-workbench')?.addEventListener('click', () => this.handleWorkbenchInteract());
-    document.getElementById('btn-open-missions')?.addEventListener('click', () => this.openWorldMissionMap());
+    document.getElementById('hud-mission-summary')?.addEventListener('click', () => this.openWorldMissionMap());
+    document.getElementById('btn-open-workbench')?.addEventListener('click', () => {
+      this.toggleHudMenu(false);
+      this.handleWorkbenchInteract();
+    });
+    document.getElementById('btn-open-missions')?.addEventListener('click', () => {
+      this.toggleHudMenu(false);
+      this.openWorldMissionMap();
+    });
+    document.getElementById('btn-hud-menu')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleHudMenu();
+    });
+    document.addEventListener('click', (e) => {
+      if (!this.hudMenuOpen) return;
+      if (!e.target.closest?.('.hud-menu-wrap')) {
+        this.toggleHudMenu(false);
+      }
+    });
     document.getElementById('btn-save-game')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       if (!this.session?.code) return;
@@ -777,10 +845,15 @@ class IceicraftApp {
       const res = await storage.saveStudentGameNow(this.session.code);
       btn.disabled = false;
       btn.textContent = 'Guardar partida';
+      this.toggleHudMenu(false);
       this.showHudNotice(res.message, !res.ok);
     });
-    document.getElementById('btn-open-guide')?.addEventListener('click', () => this.guide.open('student'));
+    document.getElementById('btn-open-guide')?.addEventListener('click', () => {
+      this.toggleHudMenu(false);
+      this.guide.open('student');
+    });
     document.getElementById('btn-logout-student')?.addEventListener('click', () => {
+      this.toggleHudMenu(false);
       storage.logout();
       this.showAuth();
     });
@@ -820,11 +893,16 @@ class IceicraftApp {
       e.currentTarget.textContent = this.muted ? 'Audio: No' : 'Audio: Sí';
     });
 
-    document.getElementById('btn-collapse-dock')?.addEventListener('click', () => this.toggleDock());
+    document.getElementById('btn-collapse-dock')?.addEventListener('click', () => this.toggleDock(true));
+    document.getElementById('btn-restore-dock')?.addEventListener('click', () => this.toggleDock(false));
     document.getElementById('btn-hide-top-left')?.addEventListener('click', () => this.toggleTopLeftHud(true));
     document.getElementById('btn-show-top-left')?.addEventListener('click', () => this.toggleTopLeftHud(false));
 
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && this.hudMenuOpen) {
+        this.toggleHudMenu(false);
+        return;
+      }
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
       if (e.code === 'KeyH') this.toggleDock();
       if (e.code === 'KeyF') document.getElementById('btn-toggle-cam')?.click();
@@ -849,19 +927,77 @@ class IceicraftApp {
     showBtn?.setAttribute('aria-expanded', String(!this.topLeftHidden));
   }
 
-  toggleDock() {
-    this.hudCollapsed = !this.hudCollapsed;
-    const dock = document.getElementById('bottom-dock');
-    const btn = document.getElementById('btn-collapse-dock');
-    dock?.classList.toggle('is-collapsed', this.hudCollapsed);
-    if (btn) btn.textContent = this.hudCollapsed ? 'Mostrar barra (H)' : 'Ocultar barra (H)';
+  toggleDock(forceCollapsed) {
+    this.hudCollapsed = typeof forceCollapsed === 'boolean' ? forceCollapsed : !this.hudCollapsed;
+    const dockBar = document.querySelector('#bottom-dock .bottom-dock');
+    const restoreBtn = document.getElementById('btn-restore-dock');
+    const collapseBtn = document.getElementById('btn-collapse-dock');
+    dockBar?.classList.toggle('hidden', this.hudCollapsed);
+    restoreBtn?.classList.toggle('hidden', !this.hudCollapsed);
+    collapseBtn?.setAttribute('aria-expanded', String(!this.hudCollapsed));
+    restoreBtn?.setAttribute('aria-expanded', String(!this.hudCollapsed));
+  }
+
+  renderWorldMiniMapSvg(overview) {
+    if (!overview) return '';
+    const size = 210;
+    const pad = 16;
+    const half = overview.worldHalf || 22;
+    const mapCoord = (val) => pad + ((val + half) / (half * 2)) * (size - pad * 2);
+
+    const chestsSvg = overview.chests.map((c) => {
+      const cx = mapCoord(c.x).toFixed(1);
+      const cy = mapCoord(c.z).toFixed(1);
+      const fill = c.status === 'collected' ? '#10b981' : '#fbbf24';
+      return `<rect x="${Number(cx) - 4}" y="${Number(cy) - 4}" width="8" height="8" rx="1.5" fill="${fill}" stroke="#0f172a" stroke-width="1.2"><title>${escapeHtml(c.status === 'collected' ? 'Cofre abierto: ' : 'Cofre por descubrir: ')}${escapeHtml(c.label)}</title></rect>`;
+    }).join('');
+
+    const beaconsSvg = overview.beacons.map((b) => {
+      const cx = mapCoord(b.x).toFixed(1);
+      const cy = mapCoord(b.z).toFixed(1);
+      const fill = b.status === 'solved' ? '#10b981' : b.status === 'locked' ? '#64748b' : '#f59e0b';
+      const stroke = b.status === 'active' ? '#fef3c7' : '#0f172a';
+      return `<circle cx="${cx}" cy="${cy}" r="6.5" fill="${fill}" stroke="${stroke}" stroke-width="1.8"><title>${escapeHtml(b.title)}${b.lockReason ? ' · ' + escapeHtml(b.lockReason) : ''}</title></circle>`;
+    }).join('');
+
+    const wx = mapCoord(overview.workbench.x).toFixed(1);
+    const wy = mapCoord(overview.workbench.z).toFixed(1);
+    const px = mapCoord(overview.player.x).toFixed(1);
+    const py = mapCoord(overview.player.z).toFixed(1);
+
+    return `
+      <svg class="world-map-svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="Mapa de cofres, balizas y posición actual">
+        <rect x="2" y="2" width="${size - 4}" height="${size - 4}" rx="12" fill="#0f2540" stroke="rgba(255,255,255,0.16)" stroke-width="1.5" />
+        <line x1="${size / 2}" y1="10" x2="${size / 2}" y2="${size - 10}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 4" />
+        <line x1="10" y1="${size / 2}" x2="${size - 10}" y2="${size / 2}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 4" />
+        <polygon points="${wx},${Number(wy) - 6} ${Number(wx) + 6},${wy} ${wx},${Number(wy) + 6} ${Number(wx) - 6},${wy}" fill="#38bdf8" stroke="#0f172a" stroke-width="1.2"><title>Mesa de Crafteo</title></polygon>
+        ${chestsSvg}
+        ${beaconsSvg}
+        <circle cx="${px}" cy="${py}" r="4.5" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"><title>Tu posición</title></circle>
+      </svg>
+    `;
   }
 
   openWorldMissionMap() {
     const worldDef = getWorldById(this.activeWorldId, this.activeGradeId);
     const gradeLabel = getGradeLabel(this.activeGradeId);
     const st = this.getStudentState();
+    const overview = this.engine?.getWorldOverview?.() || null;
     const invEntries = Object.entries(st.inventory || {}).filter(([, q]) => q > 0);
+    const solvedCount = worldDef.missions.filter((m) => st.missions?.[m.id]?.completed).length;
+    const chestsDone = overview ? overview.chests.filter((c) => c.status === 'collected').length : 0;
+    const chestsTotal = overview ? overview.chests.length : 0;
+    const toolsList = Object.values(worldDef.toolCatalog || {}).map((t) => ({
+      id: t.id,
+      name: t.name,
+      owned: Boolean(st.tools?.[t.id])
+    }));
+    const toolsDone = toolsList.filter((t) => t.owned).length;
+
+    const beaconStatusById = new Map();
+    if (overview) {
+      overview.beacons.forEach((b) => beaconStatusById.set(b.id, b));
+    }
 
     this.modalRoot.innerHTML = `
       <div class="modal-backdrop" data-close-modal="1"></div>
@@ -874,18 +1010,70 @@ class IceicraftApp {
           <button type="button" class="btn btn-ghost" data-close-modal="1">Cerrar</button>
         </div>
         <div class="modal-body">
-          <div class="inventory-strip">
-            <strong>Mochila:</strong>
-            ${
-              invEntries.length === 0
-                ? '<span class="muted-note">Explora los cofres dorados del mundo para reunir materiales y pistas.</span>'
-                : invEntries.map(([k, v]) => `<span class="tabular-nums">${escapeHtml(k.replaceAll('_', ' '))}: ${v}</span>`).join(' <span aria-hidden="true">·</span> ')
-            }
+          <div class="world-overview-grid">
+            <div class="world-map-panel">
+              ${this.renderWorldMiniMapSvg(overview)}
+              <div class="world-map-legend">
+                <span><i class="legend-dot is-solved"></i>Completado / abierto</span>
+                <span><i class="legend-dot is-active"></i>Activo por descubrir</span>
+                <span><i class="legend-dot is-locked"></i>Bloqueado</span>
+                <span><i class="legend-dot is-wb"></i>Crafteo</span>
+                <span><i class="legend-dot is-player"></i>Tú</span>
+              </div>
+            </div>
+
+            <div class="world-overview-side">
+              <div class="world-stats-row tabular-nums">
+                <div class="world-stat-box">
+                  <span class="world-stat-val">${solvedCount}/${worldDef.missions.length}</span>
+                  <span class="world-stat-lbl">Misiones</span>
+                </div>
+                <div class="world-stat-box">
+                  <span class="world-stat-val">${chestsDone}/${chestsTotal}</span>
+                  <span class="world-stat-lbl">Cofres</span>
+                </div>
+                <div class="world-stat-box">
+                  <span class="world-stat-val">${toolsDone}/${toolsList.length}</span>
+                  <span class="world-stat-lbl">Herramientas</span>
+                </div>
+              </div>
+
+              ${toolsList.length > 0 ? `
+                <div class="world-tools-box">
+                  <div class="world-tools-head">
+                    <strong>Herramientas del mundo</strong>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-map-open-craft">Ir a Crafteo</button>
+                  </div>
+                  <div class="world-tools-strip">
+                    ${toolsList.map((t) => `
+                      <span class="world-tool-item ${t.owned ? 'is-owned' : ''}">
+                        <i class="tool-dot ${t.owned ? 'is-owned' : ''}"></i>
+                        ${escapeHtml(t.name)}
+                      </span>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+
+              <div class="inventory-strip">
+                <strong>Mochila:</strong>
+                ${
+                  invEntries.length === 0
+                    ? '<span class="muted-note">Abre los cofres dorados del mundo para reunir materiales.</span>'
+                    : invEntries.map(([k, v]) => `<span class="tabular-nums">${escapeHtml(k.replaceAll('_', ' '))}: ${v}</span>`).join(' <span aria-hidden="true">·</span> ')
+                }
+              </div>
+            </div>
           </div>
+
           <div class="missions-list">
             ${worldDef.missions.map((m) => {
+              const bInfo = beaconStatusById.get(m.id);
               const solved = Boolean(st.missions?.[m.id]?.completed);
-              const enabled = storage.getMissionEnabled(m.id);
+              const status = solved ? 'solved' : (bInfo?.status || (storage.getMissionEnabled(m.id) ? 'active' : 'locked'));
+              const statusLabel = status === 'solved' ? 'Completada' : status === 'active' ? 'Activa' : 'Bloqueada';
+              const statusClass = status === 'solved' ? 'status-ok' : status === 'active' ? 'status-active' : 'status-locked';
+              const lockNote = status === 'locked' && bInfo?.lockReason ? ` · ${bInfo.lockReason}` : '';
               return `
                 <div class="mission-row">
                   <div>
@@ -894,8 +1082,8 @@ class IceicraftApp {
                     <p class="card-sub">${escapeHtml(m.narrative)}</p>
                   </div>
                   <div class="mission-row-actions">
-                    <span class="status-label ${solved ? 'status-ok' : 'status-neutral'}">${solved ? 'Completada' : enabled ? 'Disponible' : 'Bloqueada'}</span>
-                    <button type="button" class="btn btn-secondary btn-sm" data-open-mission="${m.id}">Abrir desafío</button>
+                    <span class="status-label ${statusClass}">${statusLabel}${escapeHtml(lockNote)}</span>
+                    <button type="button" class="btn btn-secondary btn-sm" data-open-mission="${m.id}">${solved ? 'Repasar' : status === 'locked' ? 'Ver requisito' : 'Abrir desafío'}</button>
                   </div>
                 </div>
               `;
@@ -907,6 +1095,9 @@ class IceicraftApp {
     this.modalRoot.classList.remove('hidden');
     this.modalRoot.querySelectorAll('[data-close-modal]').forEach((el) => {
       el.addEventListener('click', () => this.challenges.close());
+    });
+    this.modalRoot.querySelector('#btn-map-open-craft')?.addEventListener('click', () => {
+      this.handleWorkbenchInteract();
     });
     this.modalRoot.querySelectorAll('[data-open-mission]').forEach((btn) => {
       btn.addEventListener('click', () => {
